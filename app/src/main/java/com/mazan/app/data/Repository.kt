@@ -1,0 +1,257 @@
+package com.mazan.app.data
+
+import androidx.room.withTransaction
+import com.mazan.app.domain.CombinedMonth
+import com.mazan.app.domain.HebrewHolidays
+import com.mazan.app.domain.Holiday
+import com.mazan.app.domain.HolidayProvider
+import com.mazan.app.domain.IL_ZONE
+import com.mazan.app.domain.JobMonthResult
+import com.mazan.app.domain.LawParams
+import com.mazan.app.domain.PayEngine
+import com.mazan.app.domain.RestCalendar
+import com.mazan.app.domain.ShiftKind
+import com.mazan.app.domain.ShiftResult
+import com.mazan.app.domain.TaxMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class MonthReport(
+    val month: YearMonth,
+    val jobs: List<JobEntity>,
+    val shifts: List<ShiftEntity>,
+    val results: Map<Long, JobMonthResult>,
+    val shiftResults: Map<Long, ShiftResult>,
+    val combined: CombinedMonth,
+    val law: LawParams,
+    val holidays: List<Holiday>,
+    /** Salary advances recorded in this month. */
+    val advances: List<AdvanceEntity> = emptyList(),
+    /** Effective advances per job (payslip > recorded > fixed), for jobs with a result this month. */
+    val advanceInfo: Map<Long, JobAdvance> = emptyMap(),
+) {
+    val jobById = jobs.associateBy { it.id }
+    val advancesTotal: Double = advanceInfo.filterKeys { it in results }.values.sumOf { it.amount }
+    fun advanceOf(jobId: Long) = advanceInfo[jobId] ?: JobAdvance.NONE
+    /** Effective advance taken off this job's net. */
+    fun advancesFor(jobId: Long) = advanceOf(jobId).amount
+    /** The app's own figure, ignoring the payslip — what the payslip is checked against. */
+    fun advancesWithoutPayslip(jobId: Long) = advanceOf(jobId).withoutPayslip
+    /** What actually reaches the bank this month: net minus salary advances already received. */
+    val netToPay get() = combined.net - advancesTotal
+}
+
+data class DueItem(
+    val payment: PaymentEntity,
+    val date: LocalDate,
+    val paid: Boolean,
+    val mark: PaymentMarkEntity?,
+    /** Cheque number for this occurrence ("" when covered by a cheque of unknown number), null when no cheque. */
+    val cheque: String? = null,
+    /** Paid by cheques, but no cheque was handed over for this date yet. */
+    val needsCheque: Boolean = false,
+) {
+    val signedAmount get() = if (payment.isIncome) payment.amount else -payment.amount
+    val effectiveAmount get() = mark?.amount ?: payment.amount
+}
+
+@Serializable
+data class BackupData(
+    val version: Int = 1,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val jobs: List<JobEntity>,
+    val shifts: List<ShiftEntity>,
+    val payments: List<PaymentEntity>,
+    val marks: List<PaymentMarkEntity>,
+    val payslips: List<PayslipEntity>,
+    val advances: List<AdvanceEntity> = emptyList(),
+    val settings: AppSettings,
+)
+
+fun YearMonth.startMillis(): Long = atDay(1).atStartOfDay(IL_ZONE).toInstant().toEpochMilli()
+fun LocalDate.startMillis(): Long = atStartOfDay(IL_ZONE).toInstant().toEpochMilli()
+
+class Repository(
+    private val db: AppDatabase,
+    val settingsRepo: SettingsRepository,
+    private val holidays: HolidayProvider = HebrewHolidays,
+) {
+    val jobs: Flow<List<JobEntity>> = db.jobs().observeAll()
+    val payments: Flow<List<PaymentEntity>> = db.payments().observeAll()
+    val marks: Flow<List<PaymentMarkEntity>> = db.payments().observeMarks()
+    val payslips: Flow<List<PayslipEntity>> = db.payslips().observeAll()
+    val advances: Flow<List<AdvanceEntity>> = db.advances().observeAll()
+    val runningShifts: Flow<List<ShiftEntity>> = db.shifts().observeRunning()
+    val settings: Flow<AppSettings> = settingsRepo.settings
+
+    fun shiftsBetween(from: LocalDate, toExclusive: LocalDate): Flow<List<ShiftEntity>> =
+        db.shifts().observeRange(from.startMillis(), toExclusive.startMillis())
+
+    // ---------- Pay calculation ----------
+
+    fun monthReport(month: YearMonth, now: Flow<Long>): Flow<MonthReport> {
+        val from = month.atDay(1).minusDays(7)
+        val to = month.atEndOfMonth().plusDays(8)
+        return combine(jobs, shiftsBetween(from, to), settings, now, combine(advances, payslips) { a, p -> a to p }) { j, s, st, n, ap ->
+            computeReport(month, j, s, st, n, ap.first, ap.second)
+        }
+    }
+
+    fun computeReport(month: YearMonth, jobs: List<JobEntity>, shifts: List<ShiftEntity>, settings: AppSettings, now: Long, advances: List<AdvanceEntity> = emptyList(), payslips: List<PayslipEntity> = emptyList()): MonthReport {
+        val law = settings.law(month.year)
+        val from = month.atDay(1).minusDays(7)
+        val to = month.atEndOfMonth().plusDays(7)
+        val calendar = RestCalendar(holidays, settings.restConfig())
+        val windows = calendar.windows(from, to)
+
+        val creditJobId = jobs.firstOrNull { it.id == settings.primaryJobId && it.taxMode == TaxMode.PRIMARY }?.id
+            ?: jobs.firstOrNull { it.taxMode == TaxMode.PRIMARY && !it.archived }?.id
+
+        val results = LinkedHashMap<Long, JobMonthResult>()
+        val shiftResults = HashMap<Long, ShiftResult>()
+        for (job in jobs) {
+            val jobShifts = shifts.filter { it.jobId == job.id }
+            val inputs = jobShifts.map { it.toInput(now) }
+            val inMonth = inputs.any { YearMonth.from(it.workday) == month }
+            if (job.archived && !inMonth) continue
+            val rules = job.toRules()
+            val res = PayEngine.computeShifts(rules, inputs, windows, law)
+            res.forEach { shiftResults[it.shiftId] = it }
+            // Monthly salaries are paid even without logged shifts; hourly jobs need shifts.
+            if (!inMonth && job.payType == com.mazan.app.domain.PayType.HOURLY) continue
+            results[job.id] = PayEngine.month(
+                rules, inputs, res, month, law,
+                creditPoints = if (job.id == creditJobId) settings.creditPoints else 0.0,
+            )
+        }
+        val combined = CombinedMonth.of(results.values.toList(), law, settings.creditPoints)
+        val monthAdvances = advances.filter { YearMonth.from(it.date) == month }
+        val advanceInfo = results.keys.associateWith { jobId ->
+            val slip = payslips.filter { it.jobId == jobId && it.year == month.year && it.month == month.monthValue }
+                .maxByOrNull { it.createdAt }
+            JobAdvance.of(
+                payslipAdvances = slip?.advances,
+                recorded = monthAdvances.filter { it.jobId == jobId }.sumOf { it.amount },
+                fixed = jobs.firstOrNull { it.id == jobId }?.fixedAdvance ?: 0.0,
+                hasResult = true,
+            )
+        }
+        return MonthReport(
+            month, jobs, shifts.filter { YearMonth.from(it.toInput(now).workday) == month }, results, shiftResults,
+            combined, law, calendar.holidaysBetween(month.atDay(1), month.atEndOfMonth()),
+            monthAdvances, advanceInfo,
+        )
+    }
+
+    // ---------- Jobs & shifts ----------
+
+    suspend fun job(id: Long) = db.jobs().get(id)
+    suspend fun saveJob(job: JobEntity): Long = db.jobs().upsert(job).let { if (it == -1L) job.id else it }
+    suspend fun deleteJob(job: JobEntity) = db.jobs().delete(job)
+
+    suspend fun shift(id: Long) = db.shifts().get(id)
+    suspend fun saveShift(s: ShiftEntity): Long = db.shifts().upsert(s).let { if (it == -1L) s.id else it }
+    suspend fun deleteShift(s: ShiftEntity) = db.shifts().delete(s)
+    suspend fun addShifts(list: List<ShiftEntity>) = db.shifts().insertAll(list)
+    suspend fun lastShiftFor(jobId: Long) = db.shifts().lastForJob(jobId)
+    suspend fun running() = db.shifts().running()
+
+    suspend fun clockIn(jobId: Long, at: Long = System.currentTimeMillis()): Long {
+        val job = db.jobs().get(jobId)
+        return db.shifts().upsert(ShiftEntity(jobId = jobId, startMillis = at, breakMinutes = 0, kind = ShiftKind.WORK, travel = (job?.travelPerDay ?: 0.0) > 0))
+    }
+
+    suspend fun clockOut(shiftId: Long, at: Long = System.currentTimeMillis()) {
+        val s = db.shifts().get(shiftId) ?: return
+        val job = db.jobs().get(s.jobId)
+        val worked = (at - s.startMillis) / 60_000
+        // Apply the job's default break only to shifts long enough to include one (6h+).
+        val brk = if (s.breakMinutes == 0 && worked >= 360) job?.defaultBreakMinutes ?: 0 else s.breakMinutes
+        db.shifts().upsert(s.copy(endMillis = maxOf(at, s.startMillis + 60_000), breakMinutes = brk))
+    }
+
+    // ---------- Payments ----------
+
+    suspend fun payment(id: Long) = db.payments().get(id)
+    suspend fun savePayment(p: PaymentEntity): Long = db.payments().upsert(p).let { if (it == -1L) p.id else it }
+    suspend fun deletePayment(p: PaymentEntity) = db.payments().delete(p)
+    suspend fun addPayments(list: List<PaymentEntity>) = db.payments().insertAll(list)
+
+    suspend fun markPaid(item: DueItem, paid: Boolean) {
+        if (paid) db.payments().mark(
+            PaymentMarkEntity(paymentId = item.payment.id, dueEpochDay = item.date.toEpochDay(), paidEpochDay = LocalDate.now(IL_ZONE).toEpochDay(), amount = item.payment.amount),
+        ) else db.payments().unmark(item.payment.id, item.date.toEpochDay())
+    }
+
+    fun dueItems(payments: List<PaymentEntity>, marks: List<PaymentMarkEntity>, from: LocalDate, to: LocalDate, today: LocalDate = LocalDate.now(IL_ZONE)): List<DueItem> {
+        val markMap = marks.associateBy { it.paymentId to it.dueEpochDay }
+        return payments.filter { !it.archived }.flatMap { p ->
+            p.rule().occurrences(from, to).map { d ->
+                val m = markMap[p.id to d.toEpochDay()]
+                val idx = Cheques.index(p, d)
+                val covered = idx != null && idx >= 0 && idx < (p.chequeCount ?: 0)
+                DueItem(
+                    p, d, paid = m != null || ((p.autoPay || covered) && !d.isAfter(today)), mark = m,
+                    cheque = if (covered) Cheques.number(p, idx!!) ?: "" else null,
+                    needsCheque = p.method == PayMethod.CHEQUE && !covered,
+                )
+            }
+        }.sortedWith(compareBy({ it.date }, { it.payment.title }))
+    }
+
+    suspend fun activePayments() = db.payments().active()
+    suspend fun allMarks() = db.payments().marks()
+    suspend fun allPayslips() = db.payslips().all()
+
+    // ---------- Payslips ----------
+
+    suspend fun payslip(id: Long) = db.payslips().get(id)
+    suspend fun savePayslip(p: PayslipEntity): Long = db.payslips().upsert(p).let { if (it == -1L) p.id else it }
+    suspend fun deletePayslip(p: PayslipEntity) = db.payslips().delete(p)
+
+    suspend fun reportFor(month: YearMonth): MonthReport {
+        val from = month.atDay(1).minusDays(7)
+        val to = month.atEndOfMonth().plusDays(8)
+        return computeReport(month, db.jobs().all(), db.shifts().range(from.startMillis(), to.startMillis()), settingsRepo.current(), System.currentTimeMillis(),
+            db.advances().range(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()),
+            db.payslips().all().filter { it.year == month.year && it.month == month.monthValue })
+    }
+
+    // ---------- Salary advances ----------
+
+    suspend fun saveAdvance(a: AdvanceEntity): Long = db.advances().upsert(a).let { if (it == -1L) a.id else it }
+    suspend fun deleteAdvance(a: AdvanceEntity) = db.advances().delete(a)
+
+    // ---------- Backup ----------
+
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+
+    suspend fun exportJson(includeApiKey: Boolean = false): String {
+        val s = settingsRepo.current().let { if (includeApiKey) it else it.copy(geminiKey = "") }
+        return json.encodeToString(
+            BackupData(
+                jobs = db.jobs().all(), shifts = db.shifts().all(), payments = db.payments().all(),
+                marks = db.payments().marks(), payslips = db.payslips().all(), advances = db.advances().all(), settings = s,
+            ),
+        )
+    }
+
+    suspend fun importJson(text: String) {
+        val data = json.decodeFromString<BackupData>(text)
+        val keepKey = settingsRepo.current().geminiKey
+        db.withTransaction {
+            db.advances().clear(); db.payslips().clear(); db.shifts().clear(); db.payments().clear(); db.jobs().clear()
+            db.jobs().insertAll(data.jobs)
+            db.shifts().insertAll(data.shifts)
+            db.payments().insertAll(data.payments)
+            db.payments().insertMarks(data.marks)
+            db.payslips().insertAll(data.payslips)
+            db.advances().insertAll(data.advances)
+        }
+        settingsRepo.update { data.settings.copy(geminiKey = data.settings.geminiKey.ifBlank { keepKey }, onboardingDone = true) }
+    }
+}

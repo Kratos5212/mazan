@@ -1,0 +1,116 @@
+import { useState } from 'preact/hooks'
+import { CircleAlert, Check, Pencil, Trash2, ThumbsUp } from 'lucide-preact'
+import { t } from '../i18n'
+import { deletePayslip, savePayslip, useData } from '../store'
+import { monthReport } from '../report'
+import { compare, type CheckField, type CheckItem } from '../domain/check'
+import { ymOf, ymMonth, ymYear } from '../domain/time'
+import { money, monthName, num, parseNum, ltr } from '../format'
+import { fieldLabel } from '../labels'
+import { PAYSLIP_FIELDS, type Payslip } from '../model'
+import { selectedMonth } from '../ui-state'
+import { Banner, Card, NumField, Page, SaveBar, Select, TopBar, back, nav, replace, useConfirm } from '../ui/kit'
+
+const FIELD_LABEL: Record<(typeof PAYSLIP_FIELDS)[number], string> = {
+  gross: 'gross', net: 'net_to_pay', advances: 'advances', incomeTax: 'income_tax', nationalInsurance: 'national_insurance', healthTax: 'health_tax',
+  pensionEmployee: 'pension_employee', studyFund: 'study_fund_employee', hoursTotal: 'hours_total', hours100: 'hours_100',
+  hours125: 'hours_125', hours150: 'hours_150', hours175: 'hours_175', hours200: 'hours_200', travel: 'travel', hourlyRate: 'hourly_rate',
+}
+const MONEY_FIELDS = new Set(['gross', 'net', 'advances', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'travel', 'hourlyRate'])
+
+export function PayslipEdit({ id }: { id: number | null }) {
+  const d = useData()
+  const existing = id ? d.payslips.find((p) => p.id === id) : undefined
+  const month = selectedMonth.get()
+  const jobs = d.jobs
+  const [jobId, setJobId] = useState(existing?.jobId ?? (jobs.find((j) => j.id === d.settings.primaryJobId) ?? jobs[0])?.id ?? 0)
+  const [ym, setYm] = useState(existing ? ymOf(existing.year, existing.month) : month)
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(PAYSLIP_FIELDS.map((f) => [f, existing?.[f] != null ? String(existing[f]) : ''])))
+  const months: [number, string][] = Array.from({ length: 25 }, (_, i) => month - 18 + i).map((m) => [m, monthName(m)])
+
+  const save = () => {
+    const p: Payslip = {
+      id: existing?.id ?? 0, jobId, year: ymYear(ym), month: ymMonth(ym), filePath: null, notes: existing?.notes ?? '', createdAt: existing?.createdAt ?? Date.now(),
+      ...Object.fromEntries(PAYSLIP_FIELDS.map((f) => [f, vals[f].trim() ? parseNum(vals[f]) : null])),
+    }
+    const newId = savePayslip(p)
+    replace('check-' + newId)
+  }
+  if (!jobs.length) return <Page sub><TopBar title={t('payslip')} /><Banner kind="warn">{t('need_job_first')}</Banner></Page>
+  return (
+    <Page sub>
+      <TopBar title={t('payslip')} />
+      <div class="form">
+        <Select label={t('job')} value={jobId} options={jobs.map((j) => [j.id, j.name])} onValue={setJobId} />
+        <Select label={t('date')} value={ym} options={months} onValue={setYm} />
+        <div class="section-h">{t('amounts')}</div>
+        <div class="pair">
+          {PAYSLIP_FIELDS.filter((f) => MONEY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} prefix="₪" />)}
+        </div>
+        <div class="section-h">{t('hours')}</div>
+        <div class="pair">
+          {PAYSLIP_FIELDS.filter((f) => !MONEY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} />)}
+        </div>
+      </div>
+      <SaveBar><button class="btn wide" disabled={!jobId} onClick={save}>{t('save_and_check')}</button></SaveBar>
+    </Page>
+  )
+}
+
+const HINT: Partial<Record<CheckField, string>> = {
+  GROSS: 'hint_gross', NET: 'hint_gross', INCOME_TAX: 'hint_tax', NATIONAL_INSURANCE: 'hint_bl', HEALTH_TAX: 'hint_bl',
+  PENSION: 'hint_pension', TRAVEL: 'hint_travel', HOURLY_RATE: 'hint_rate', HOURS_TOTAL: 'hint_hours', HOURS_100: 'hint_hours',
+  HOURS_125: 'hint_overtime', HOURS_150: 'hint_overtime', HOURS_175: 'hint_overtime', HOURS_200: 'hint_overtime',
+}
+
+export function PayslipCheck({ id }: { id: number }) {
+  const d = useData()
+  const p = d.payslips.find((x) => x.id === id)
+  const [confirm, dialog] = useConfirm()
+  if (!p) return <Page sub><TopBar title={t('payslip_check')} /></Page>
+  const job = d.jobs.find((j) => j.id === p.jobId)
+  const month = ymOf(p.year, p.month)
+  const res = monthReport(d, month, Date.now()).results.get(p.jobId)
+  const report = monthReport(d, month, Date.now())
+  const items = res ? compare(res, p, job?.payType === 'HOURLY' ? job.hourlyRate : null, report.advances.get(p.jobId)?.expected ?? 0) : []
+  const against = items.filter((i) => i.status === 'AGAINST_YOU')
+  const fmt = (i: CheckItem, v: number) => (FIELD_MONEY.has(i.field) ? money(v) : num(v, 2))
+  return (
+    <Page sub>
+      <TopBar title={monthName(month)} actions={<>
+        <button class="icon-btn" aria-label={t('edit')} onClick={() => nav('payslip-' + p.id)}><Pencil /></button>
+        <button class="icon-btn" aria-label={t('delete')} onClick={() => confirm({ title: t('delete_payslip_q'), ok: t('delete'), danger: true, onOk: () => { deletePayslip(p.id); back() } })}><Trash2 /></button>
+      </>} />
+      <b style={{ fontSize: '18px', fontWeight: 500 }}>{t('payslip_check') + (job ? ' · ' + job.name : '')}</b>
+      {!res || !items.length ? <Banner>{t('check_no_data')}</Banner>
+        : against.length ? <Banner kind="warn" title={t('payslip_issues', against.length)}>{t('check_issues_text')}</Banner>
+          : <Banner kind="ok" title={t('check_all_good_title')}>{t('check_all_good')}</Banner>}
+      {items.length > 0 && (
+        <Card>
+          <table class="check-t">
+            <thead><tr><th style={{ textAlign: 'start' }} /><th>{t('expected')}</th><th>{t('on_payslip')}</th></tr></thead>
+            <tbody>
+              {items.map((i) => (
+                <tr>
+                  <td>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span class={'st ' + (i.status === 'OK' ? 'ok' : i.status === 'AGAINST_YOU' ? 'bad' : 'good')}>
+                        {i.status === 'OK' ? <Check /> : i.status === 'AGAINST_YOU' ? <CircleAlert /> : <ThumbsUp />}
+                      </span>{fieldLabel(i.field)}
+                    </span>
+                  </td>
+                  <td class="n">{fmt(i, i.expected)}</td>
+                  <td class="n">{fmt(i, i.actual)}{i.status !== 'OK' && <div class="small" style={{ color: i.status === 'AGAINST_YOU' ? 'var(--err)' : 'var(--pos)' }}>{FIELD_MONEY.has(i.field) ? money(i.actual - i.expected) : ltr((i.actual - i.expected > 0 ? '+' : '') + num(i.actual - i.expected, 2))}</div>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+      {[...new Set(against.map((i) => HINT[i.field]).filter(Boolean))].map((h) => <Banner>{t(h!)}</Banner>)}
+      <p class="small muted" style={{ margin: '4px' }}>{t('check_disclaimer')}</p>
+      {dialog}
+    </Page>
+  )
+}
+const FIELD_MONEY = new Set<CheckField>(['GROSS', 'NET', 'INCOME_TAX', 'NATIONAL_INSURANCE', 'HEALTH_TAX', 'PENSION', 'STUDY_FUND', 'TRAVEL', 'HOURLY_RATE'])

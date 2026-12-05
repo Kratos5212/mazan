@@ -1,0 +1,290 @@
+package com.mazan.app.ui.importer
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mazan.app.AppContainer
+import com.mazan.app.ai.AiException
+import com.mazan.app.ai.GeminiClient
+import com.mazan.app.ai.ImportLogic
+import com.mazan.app.ai.ParsedPayslip
+import com.mazan.app.ai.PrevSlip
+import com.mazan.app.ai.SettingChange
+import com.mazan.app.data.AppSettings
+import com.mazan.app.data.JobEntity
+import com.mazan.app.data.PayMethod
+import com.mazan.app.ai.ImportContext
+import com.mazan.app.ai.ImportResult
+import com.mazan.app.ai.ParsedPayment
+import com.mazan.app.ai.ParsedShift
+import com.mazan.app.data.InsuranceType
+import com.mazan.app.data.PaymentCategory
+import com.mazan.app.data.PaymentEntity
+import com.mazan.app.data.PayslipEntity
+import com.mazan.app.data.ShiftEntity
+import com.mazan.app.domain.IL_ZONE
+import com.mazan.app.domain.Recurrence
+import com.mazan.app.domain.ShiftKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+
+sealed interface ImportUi {
+    data object Idle : ImportUi
+    data class Working(val index: Int, val total: Int) : ImportUi
+    data class Error(val error: Throwable) : ImportUi
+    /** [failures]: (1-based file number, error) for files that could not be read. */
+    data class Review(val result: ImportResult, val failures: List<Pair<Int, Throwable>> = emptyList()) : ImportUi
+}
+
+class ImportViewModel(private val c: AppContainer) : ViewModel() {
+    val files = MutableStateFlow<List<Uri>>(emptyList())
+    val ui = MutableStateFlow<ImportUi>(ImportUi.Idle)
+    val settings = c.repository.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val jobs = c.repository.jobs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val storedPayslips = c.repository.payslips.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        val pending = c.pendingImports.value
+        if (pending.isNotEmpty()) { files.value = pending; c.pendingImports.value = emptyList() }
+    }
+
+    fun add(uris: List<Uri>) { files.value = (files.value + uris).distinct().take(MAX_FILES); ui.value = ImportUi.Idle }
+    fun remove(uri: Uri) { files.value = files.value - uri }
+    fun reset() { files.value = emptyList(); ui.value = ImportUi.Idle }
+
+    /** One request per file (sequentially, retrying on the free tier's rate limit), then the results are merged. */
+    fun analyze(context: Context) {
+        val s = settings.value ?: return
+        val list = files.value
+        if (list.isEmpty()) return
+        ui.value = ImportUi.Working(1, list.size)
+        viewModelScope.launch {
+            val ctx = ImportContext(LocalDate.now(IL_ZONE), s.displayName, jobs.value.filter { !it.archived }.map { it.name })
+            val results = mutableListOf<ImportResult>()
+            val failures = mutableListOf<Pair<Int, Throwable>>()
+            list.forEachIndexed { i, uri ->
+                ui.value = ImportUi.Working(i + 1, list.size)
+                var attempt = 0
+                while (true) {
+                    val res = runCatching {
+                        val att = withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }
+                        c.gemini.analyze(s.geminiKey, s.geminiModel, listOf(att), ctx)
+                    }
+                    val err = res.exceptionOrNull()
+                    if (err == null) { results += res.getOrThrow(); break }
+                    if (err is AiException && err.kind == AiException.Kind.QUOTA && attempt < 3) { attempt++; delay(20_000); continue }
+                    failures += (i + 1) to err
+                    break
+                }
+                // A bad key or no network will fail every file the same way: stop early.
+                val last = failures.lastOrNull()?.second
+                if (last is AiException && last.kind in setOf(AiException.Kind.BAD_KEY, AiException.Kind.NO_KEY, AiException.Kind.NETWORK) && results.isEmpty()) {
+                    ui.value = ImportUi.Error(last); return@launch
+                }
+            }
+            ui.value = if (results.isEmpty()) ImportUi.Error(failures.firstOrNull()?.second ?: AiException(AiException.Kind.OTHER, "?"))
+            else ImportUi.Review(ImportLogic.merge(results), failures)
+        }
+    }
+
+    // ---------- Payslips: newest-only settings updates ----------
+
+    /** A payslip in the review, with the job it was assigned to (-1 = new job) and its month. */
+    data class SlipPlan(val p: ParsedPayslip, val jobId: Long, val ym: YearMonth, val excluded: Set<String> = emptySet())
+
+
+    /** Settings changes for plan [i], given every plan in the review and the payslips already saved. */
+    fun changesFor(i: Int, plans: List<SlipPlan>, jobs: List<JobEntity>, stored: List<PayslipEntity>, settings: AppSettings, jobOverride: JobEntity? = null): List<SettingChange> {
+        val plan = plans[i]
+        val key = groupKey(plan, i)
+        val job = jobOverride ?: jobs.firstOrNull { it.id == plan.jobId } ?: ImportLogic.newJobFrom(plan.p, "", 0)
+        val prevMonth = plan.ym.minusMonths(1)
+        val prev = plans.withIndex().firstOrNull { (k, o) -> k != i && groupKey(o, k) == key && o.ym == prevMonth }?.value?.let { PrevSlip(it.p.advances) }
+            ?: stored.firstOrNull { plan.jobId != -1L && it.jobId == plan.jobId && it.year == prevMonth.year && it.month == prevMonth.monthValue }?.let { PrevSlip(it.advances) }
+        return ImportLogic.payslipChanges(job, settings, plan.p, newest = isNewest(i, plans, stored), prev = prev)
+    }
+
+    fun isNewest(i: Int, plans: List<SlipPlan>, stored: List<PayslipEntity>) = newestIn(i, plans, stored)
+
+    /**
+     * Saves every payslip (updating one already saved for the same job and month), creates jobs for "new job"
+     * payslips, and applies the checked settings changes. [done] gets the saved ids and how many settings changed.
+     */
+    fun saveAll(context: Context, plans: List<SlipPlan>, newJobName: String, done: (List<Long>, Int) -> Unit) = viewModelScope.launch {
+        val repo = c.repository
+        var settingsNow = c.settings.current()
+        val stored = repo.allPayslips()
+        val jobsNow = repo.jobs.first().associateBy { it.id }.toMutableMap()
+        val keyToJob = mutableMapOf<String, Long>()
+        var applied = 0
+
+        // New jobs: one per employer, built from that employer's newest payslip with all its changes.
+        plans.withIndex().filter { it.value.jobId == -1L }.groupBy { groupKey(it.value, it.index) }.forEach { (key, group) ->
+            val newest = group.maxBy { it.value.ym }
+            var job = ImportLogic.newJobFrom(newest.value.p, newJobName, jobsNow.size)
+            changesFor(newest.index, plans, emptyList(), stored, settingsNow, job).forEach { ch ->
+                val (j, st) = ch.apply(job, settingsNow); job = j; settingsNow = st
+            }
+            val id = repo.saveJob(job)
+            jobsNow[id] = job.copy(id = id)
+            keyToJob[key] = id
+        }
+
+        val ids = mutableListOf<Long>()
+        plans.forEachIndexed { i, plan ->
+            val jobId = if (plan.jobId == -1L) keyToJob.getValue(groupKey(plan, i)) else plan.jobId
+            if (plan.jobId != -1L) {
+                var job = jobsNow[jobId] ?: return@forEachIndexed
+                val changes = changesFor(i, plans, jobsNow.values.toList(), stored, settingsNow, job).filter { it.key !in plan.excluded }
+                changes.forEach { ch -> val (j, st) = ch.apply(job, settingsNow); job = j; settingsNow = st }
+                if (changes.isNotEmpty()) { repo.saveJob(job); jobsNow[jobId] = job; applied += changes.size }
+            }
+            val existing = stored.firstOrNull { it.jobId == jobId && it.year == plan.ym.year && it.month == plan.ym.monthValue }
+            val path = if (plans.size == 1 && files.value.size == 1) keepCopy(context) else null
+            val p = plan.p
+            val entity = (existing ?: PayslipEntity(jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue)).copy(
+                jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue, gross = p.gross, net = p.net, incomeTax = p.incomeTax,
+                nationalInsurance = p.nationalInsurance, healthTax = p.healthTax, pensionEmployee = p.pensionEmployee,
+                studyFund = p.studyFundEmployee, hoursTotal = p.hoursTotal, hours100 = p.hours100, hours125 = p.hours125,
+                hours150 = p.hours150, hours175 = p.hours175, hours200 = p.hours200, travel = p.travel, hourlyRate = p.hourlyRate,
+                advances = p.advances, filePath = path ?: existing?.filePath,
+            )
+            ids += repo.savePayslip(entity)
+        }
+        if (settingsNow != c.settings.current()) c.settings.update { cur -> cur.copy(creditPoints = settingsNow.creditPoints) }
+        done(ids, applied)
+    }
+
+    /** Copies the first picked file into app storage so the payslip can be viewed later. */
+    private suspend fun keepCopy(context: Context): String? = withContext(Dispatchers.IO) {
+        val uri = files.value.firstOrNull() ?: return@withContext null
+        runCatching {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val ext = if (mime == "application/pdf") "pdf" else "jpg"
+            val dir = File(context.filesDir, "docs").apply { mkdirs() }
+            val f = File(dir, "payslip_${System.currentTimeMillis()}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+            f.absolutePath
+        }.getOrNull()
+    }
+
+    /** Adds the selected shifts, skipping any that already exist (same job and start time). Returns how many were added. */
+    fun saveShifts(jobId: Long, shifts: List<ParsedShift>, done: (Int) -> Unit) = viewModelScope.launch {
+        val entities = shifts.mapNotNull { toShift(jobId, it) }
+        if (entities.isEmpty()) { done(0); return@launch }
+        val min = entities.minOf { it.startMillis }
+        val max = entities.maxOf { it.startMillis }
+        val existing = withContext(Dispatchers.IO) {
+            c.db.shifts().range(min, max + 1).filter { it.jobId == jobId }.map { it.startMillis }.toSet()
+        }
+        val fresh = entities.filter { it.startMillis !in existing }
+        c.repository.addShifts(fresh)
+        done(fresh.size)
+    }
+
+    fun savePayments(list: List<ParsedPayment>, done: (Int) -> Unit) = viewModelScope.launch {
+        val entities = list.map(::toPayment)
+        c.repository.addPayments(entities)
+        done(entities.size)
+    }
+
+    companion object {
+        fun toShift(jobId: Long, p: ParsedShift): ShiftEntity? = runCatching {
+            val d = LocalDate.parse(p.date)
+            val s = LocalTime.parse(p.start.padStart(5, '0'))
+            val e = LocalTime.parse(p.end.padStart(5, '0'))
+            val endDay = if (!e.isAfter(s)) d.plusDays(1) else d
+            ShiftEntity(
+                jobId = jobId,
+                startMillis = d.atTime(s).atZone(IL_ZONE).toInstant().toEpochMilli(),
+                endMillis = endDay.atTime(e).atZone(IL_ZONE).toInstant().toEpochMilli(),
+                breakMinutes = p.breakMinutes ?: 0,
+                kind = ShiftKind.WORK,
+                note = p.note.orEmpty(),
+            )
+        }.getOrNull()
+
+        fun recurrenceOf(s: String?): Recurrence = when (s?.lowercase()) {
+            "once" -> Recurrence.ONCE
+            "weekly" -> Recurrence.WEEKLY
+            "yearly" -> Recurrence.YEARLY
+            "every_n_months" -> Recurrence.EVERY_N_MONTHS
+            "installments" -> Recurrence.INSTALLMENTS
+            "monthly" -> Recurrence.MONTHLY
+            else -> Recurrence.ONCE
+        }
+
+        fun categoryOf(s: String?): PaymentCategory =
+            PaymentCategory.entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: PaymentCategory.OTHER
+
+        fun insuranceOf(s: String?): InsuranceType? =
+            s?.let { v -> InsuranceType.entries.firstOrNull { it.name.equals(v, ignoreCase = true) } }
+
+        fun methodOf(s: String?): PayMethod = when (s?.lowercase()?.trim()) {
+            "transfer" -> PayMethod.TRANSFER
+            "standing_order" -> PayMethod.STANDING_ORDER
+            "credit_card" -> PayMethod.CREDIT_CARD
+            "cheque", "check" -> PayMethod.CHEQUE
+            "cash" -> PayMethod.CASH
+            else -> PayMethod.OTHER
+        }
+
+        const val MAX_FILES = 20
+
+        /** Payslips of the same existing job, or of the same employer for a new job, belong together. */
+        fun groupKey(plan: SlipPlan, i: Int): String =
+            if (plan.jobId != -1L) "job${plan.jobId}" else "new:" + (ImportLogic.norm(plan.p.employer) ?: "#$i")
+
+        /** No later payslip for the same job, neither saved nor in this review. */
+        fun newestIn(i: Int, plans: List<SlipPlan>, stored: List<PayslipEntity>): Boolean {
+            val plan = plans[i]
+            val key = groupKey(plan, i)
+            val laterInBatch = plans.withIndex().any { (k, o) -> k != i && groupKey(o, k) == key && o.ym > plan.ym }
+            val laterStored = plan.jobId != -1L && stored.any { it.jobId == plan.jobId && YearMonth.of(it.year, it.month) > plan.ym }
+            return !laterInBatch && !laterStored
+        }
+
+        fun dateOf(s: String?): LocalDate? = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+        fun toPayment(p: ParsedPayment): PaymentEntity {
+            val income = p.isIncome == true || p.category.equals("income", true)
+            val cat = if (income) PaymentCategory.INCOME else categoryOf(p.category)
+            val method = methodOf(p.method)
+            val rec = recurrenceOf(p.recurrence).let {
+                if (method == PayMethod.CHEQUE && (p.chequeCount ?: 1) > 1 && it == Recurrence.ONCE) Recurrence.MONTHLY else it
+            }
+            val start = dateOf(p.dueDate) ?: LocalDate.now(IL_ZONE)
+            return PaymentEntity(
+                title = p.title.trim().ifBlank { "—" },
+                amount = p.amount,
+                category = cat,
+                isIncome = income,
+                recurrence = rec,
+                intervalCount = (p.intervalCount ?: 1).coerceAtLeast(1),
+                installments = if (rec == Recurrence.INSTALLMENTS) (p.installments ?: 1).coerceAtLeast(1) else null,
+                startEpochDay = start.toEpochDay(),
+                provider = p.provider.orEmpty(),
+                policyNumber = p.policyNumber.orEmpty(),
+                insuranceType = if (cat == PaymentCategory.INSURANCE) insuranceOf(p.insuranceType) ?: InsuranceType.OTHER else null,
+                renewalEpochDay = dateOf(p.renewalDate)?.toEpochDay(),
+                method = method,
+                autoPay = method == PayMethod.STANDING_ORDER || method == PayMethod.CREDIT_CARD,
+                chequeFirstNumber = if (method == PayMethod.CHEQUE) p.chequeNumber.orEmpty().filter(Char::isDigit) else "",
+                chequeCount = if (method == PayMethod.CHEQUE) (p.chequeCount ?: 1).coerceAtLeast(1) else null,
+                chequeFromEpochDay = if (method == PayMethod.CHEQUE) start.toEpochDay() else null,
+            )
+        }
+    }
+}
+

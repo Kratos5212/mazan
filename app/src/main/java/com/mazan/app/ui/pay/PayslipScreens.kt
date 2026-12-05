@@ -1,0 +1,273 @@
+package com.mazan.app.ui.pay
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
+import com.mazan.app.AppContainer
+import com.mazan.app.R
+import com.mazan.app.data.JobEntity
+import com.mazan.app.data.MonthReport
+import com.mazan.app.data.PayslipEntity
+import com.mazan.app.domain.CheckField
+import com.mazan.app.domain.CheckItem
+import com.mazan.app.domain.CheckStatus
+import com.mazan.app.domain.IL_ZONE
+import com.mazan.app.domain.PayType
+import com.mazan.app.domain.PayslipCheck
+import com.mazan.app.ui.Routes
+import com.mazan.app.ui.cleanString
+import com.mazan.app.ui.components.BackTopBar
+import com.mazan.app.ui.components.Banner
+import com.mazan.app.ui.components.BannerKind
+import com.mazan.app.ui.components.ConfirmDialog
+import com.mazan.app.ui.components.DropdownField
+import com.mazan.app.ui.components.MonthSwitcher
+import com.mazan.app.ui.components.NumberField
+import com.mazan.app.ui.components.SectionCard
+import com.mazan.app.ui.components.SectionHeader
+import com.mazan.app.ui.components.TextInput
+import com.mazan.app.ui.components.appViewModel
+import com.mazan.app.ui.formatMoney
+import com.mazan.app.ui.formatMonth
+import com.mazan.app.ui.formatNumber
+import com.mazan.app.ui.label
+import com.mazan.app.ui.parseDouble
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.YearMonth
+import kotlin.math.abs
+
+class PayslipViewModel(private val c: AppContainer) : ViewModel() {
+    val jobs = c.repository.jobs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    suspend fun load(id: Long) = c.repository.payslip(id)
+    suspend fun report(m: YearMonth) = c.repository.reportFor(m)
+    fun save(p: PayslipEntity, done: (Long) -> Unit) = viewModelScope.launch { done(c.repository.savePayslip(p)) }
+    fun delete(p: PayslipEntity, done: () -> Unit) = viewModelScope.launch {
+        p.filePath?.let { runCatching { File(it).delete() } }
+        c.repository.deletePayslip(p); done()
+    }
+}
+
+private enum class PF(val label: Int, val money: Boolean) {
+    GROSS(R.string.gross, true), NET(R.string.net, true), TAX(R.string.income_tax, true),
+    BL(R.string.national_insurance, true), HEALTH(R.string.health_tax, true), PENSION(R.string.pension_employee, true),
+    STUDY(R.string.study_fund_employee, true), TRAVEL(R.string.travel, true), RATE(R.string.hourly_rate, true), ADVANCES(R.string.advances, true),
+    H_TOTAL(R.string.hours_total, false), H100(R.string.hours_100, false), H125(R.string.hours_125, false),
+    H150(R.string.hours_150, false), H175(R.string.hours_175, false), H200(R.string.hours_200, false),
+}
+
+private fun PayslipEntity.get(f: PF): Double? = when (f) {
+    PF.GROSS -> gross; PF.NET -> net; PF.TAX -> incomeTax; PF.BL -> nationalInsurance; PF.HEALTH -> healthTax
+    PF.PENSION -> pensionEmployee; PF.STUDY -> studyFund; PF.TRAVEL -> travel; PF.RATE -> hourlyRate; PF.ADVANCES -> advances
+    PF.H_TOTAL -> hoursTotal; PF.H100 -> hours100; PF.H125 -> hours125; PF.H150 -> hours150; PF.H175 -> hours175; PF.H200 -> hours200
+}
+
+private fun PayslipEntity.with(v: Map<PF, String>): PayslipEntity {
+    fun d(f: PF) = v[f]?.let(::parseDouble)
+    return copy(
+        gross = d(PF.GROSS), net = d(PF.NET), incomeTax = d(PF.TAX), nationalInsurance = d(PF.BL), healthTax = d(PF.HEALTH),
+        pensionEmployee = d(PF.PENSION), studyFund = d(PF.STUDY), travel = d(PF.TRAVEL), hourlyRate = d(PF.RATE), advances = d(PF.ADVANCES),
+        hoursTotal = d(PF.H_TOTAL), hours100 = d(PF.H100), hours125 = d(PF.H125), hours150 = d(PF.H150), hours175 = d(PF.H175), hours200 = d(PF.H200),
+    )
+}
+
+@Composable
+fun PayslipEditorScreen(id: Long, jobId: Long, month: String, onDone: (Long) -> Unit) {
+    val vm = appViewModel(key = "slip$id") { PayslipViewModel(it) }
+    val jobs by vm.jobs.collectAsStateWithLifecycle()
+    var base by remember { mutableStateOf<PayslipEntity?>(null) }
+    val values = remember { mutableStateMapOf<PF, String>() }
+    var ym by remember { mutableStateOf(month.takeIf { it.isNotBlank() }?.let(YearMonth::parse) ?: YearMonth.now(IL_ZONE).minusMonths(1)) }
+    var job by remember { mutableStateOf(jobId) }
+    var notes by remember { mutableStateOf("") }
+
+    LaunchedEffect(id) {
+        val p = if (id != 0L) vm.load(id) else null
+        base = p ?: PayslipEntity(jobId = jobId, year = ym.year, month = ym.monthValue)
+        p?.let { slip ->
+            PF.entries.forEach { f -> slip.get(f)?.let { values[f] = it.cleanString() } }
+            ym = YearMonth.of(slip.year, slip.month); job = slip.jobId; notes = slip.notes
+        }
+    }
+    LaunchedEffect(jobs) { if (jobs.isNotEmpty() && jobs.none { it.id == job }) job = jobs.first().id }
+    val b = base ?: return
+    Scaffold(topBar = { BackTopBar(stringResource(R.string.payslip), { onDone(0) }) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (jobs.size > 1) DropdownField(stringResource(R.string.job), jobs, jobs.firstOrNull { it.id == job } ?: jobs.first(), { job = it.id }, { it.name })
+            MonthSwitcher(ym, { ym = it })
+            SectionHeader(stringResource(R.string.amounts))
+            PF.entries.filter { it.money }.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { f -> NumberField(values[f] ?: "", { values[f] = it }, stringResource(f.label), Modifier.weight(1f), prefix = "₪") }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            SectionHeader(stringResource(R.string.hours))
+            PF.entries.filter { !it.money }.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { f -> NumberField(values[f] ?: "", { values[f] = it }, stringResource(f.label), Modifier.weight(1f)) }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            TextInput(notes, { notes = it }, stringResource(R.string.note), singleLine = false)
+            Button(
+                onClick = { vm.save(b.copy(jobId = job, year = ym.year, month = ym.monthValue, notes = notes).with(values), onDone) },
+                modifier = Modifier.fillMaxWidth(), enabled = jobs.isNotEmpty(),
+            ) { Text(stringResource(R.string.save_and_check)) }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun PayslipCheckScreen(id: Long, nav: NavController) {
+    val vm = appViewModel(key = "check$id") { PayslipViewModel(it) }
+    val jobs by vm.jobs.collectAsStateWithLifecycle()
+    var slip by remember { mutableStateOf<PayslipEntity?>(null) }
+    var report by remember { mutableStateOf<MonthReport?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(id) {
+        slip = vm.load(id)
+        slip?.let { report = vm.report(YearMonth.of(it.year, it.month)) }
+    }
+    val p = slip ?: return
+    val r = report ?: return
+    val job: JobEntity? = jobs.firstOrNull { it.id == p.jobId }
+    val res = r.results[p.jobId]
+    val items = res?.let { PayslipCheck.compare(it, p.values(), job?.hourlyRate?.takeIf { job.payType == PayType.HOURLY }, r.advancesWithoutPayslip(p.jobId)) }.orEmpty()
+    val against = items.filter { it.status == CheckStatus.AGAINST_YOU }
+
+    Scaffold(
+        topBar = {
+            BackTopBar(formatMonth(YearMonth.of(p.year, p.month)), { nav.popBackStack() }) {
+                IconButton(onClick = { nav.navigate(Routes.payslip(p.id)) }) { Icon(Icons.Default.Edit, stringResource(R.string.edit)) }
+                IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.payslip_check) + (job?.name?.let { " · $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+            when {
+                res == null -> Banner(stringResource(R.string.check_no_data), BannerKind.INFO)
+                against.isEmpty() -> Banner(stringResource(R.string.check_all_good), BannerKind.SUCCESS, title = stringResource(R.string.check_all_good_title))
+                else -> Banner(stringResource(R.string.check_issues_text), BannerKind.WARNING, title = stringResource(R.string.payslip_issues, against.size))
+            }
+            if (items.isNotEmpty()) SectionCard {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    Text("", Modifier.weight(1.3f))
+                    Text(stringResource(R.string.expected), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.on_payslip), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items.forEach { CheckRow(it) }
+            }
+            against.forEach { item ->
+                hintFor(item.field)?.let { Banner(stringResource(it), BannerKind.INFO, title = item.field.label()) }
+            }
+            p.filePath?.let { path ->
+                OutlinedButton(onClick = {
+                    val f = File(path)
+                    if (f.exists()) {
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+                        val mime = if (path.endsWith(".pdf")) "application/pdf" else "image/*"
+                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    }
+                }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.view_document)) }
+            }
+            Text(stringResource(R.string.check_disclaimer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (confirmDelete) ConfirmDialog(
+        stringResource(R.string.delete_payslip_q), stringResource(R.string.cannot_undo), stringResource(R.string.delete),
+        onConfirm = { vm.delete(p) { nav.popBackStack() } }, onDismiss = { confirmDelete = false },
+    )
+}
+
+@Composable
+private fun CheckRow(item: CheckItem) {
+    val color = when (item.status) {
+        CheckStatus.OK -> MaterialTheme.colorScheme.primary
+        CheckStatus.AGAINST_YOU -> MaterialTheme.colorScheme.error
+        CheckStatus.IN_YOUR_FAVOR -> MaterialTheme.colorScheme.tertiary
+    }
+    fun fmt(v: Double) = if (item.field.isMoney) formatMoney(v) else formatNumber(v, 2)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1.3f), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                when (item.status) { CheckStatus.OK -> Icons.Default.CheckCircle; CheckStatus.AGAINST_YOU -> Icons.Default.Error; else -> Icons.Default.Info },
+                null, tint = color, modifier = Modifier.padding(end = 6.dp),
+            )
+            Text(item.field.label(), style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(fmt(item.expected), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(fmt(item.actual), style = MaterialTheme.typography.bodyMedium)
+            if (item.status != CheckStatus.OK && abs(item.diff) > 0.001) {
+                Text((if (item.diff > 0) "+" else "") + fmt(item.diff), style = MaterialTheme.typography.labelSmall, color = color)
+            }
+        }
+    }
+}
+
+private fun hintFor(f: CheckField): Int? = when (f) {
+    CheckField.HOURS_125, CheckField.HOURS_150, CheckField.HOURS_175, CheckField.HOURS_200 -> R.string.hint_overtime
+    CheckField.HOURS_TOTAL, CheckField.HOURS_100 -> R.string.hint_hours
+    CheckField.TRAVEL -> R.string.hint_travel
+    CheckField.PENSION -> R.string.hint_pension
+    CheckField.INCOME_TAX -> R.string.hint_tax
+    CheckField.NATIONAL_INSURANCE, CheckField.HEALTH_TAX -> R.string.hint_bl
+    CheckField.HOURLY_RATE -> R.string.hint_rate
+    CheckField.GROSS, CheckField.NET -> R.string.hint_gross
+    else -> null
+}
+

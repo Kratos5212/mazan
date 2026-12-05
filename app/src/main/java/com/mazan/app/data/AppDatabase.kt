@@ -1,0 +1,54 @@
+package com.mazan.app.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [JobEntity::class, ShiftEntity::class, PaymentEntity::class, PaymentMarkEntity::class, PayslipEntity::class, AdvanceEntity::class],
+    version = 3,
+    exportSchema = true,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun jobs(): JobDao
+    abstract fun shifts(): ShiftDao
+    abstract fun payments(): PaymentDao
+    abstract fun payslips(): PayslipDao
+    abstract fun advances(): AdvanceDao
+
+    companion object {
+        fun create(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "mazan.db").addMigrations(*MIGRATIONS).build()
+
+        /** v2: salary advances, job scope, advances on payslips. Keeps all existing data. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `jobScopePct` REAL NOT NULL DEFAULT 100.0")
+                db.execSQL("ALTER TABLE `payslips` ADD COLUMN `advances` REAL")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `advances` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `jobId` INTEGER NOT NULL, " +
+                        "`epochDay` INTEGER NOT NULL, `amount` REAL NOT NULL, `note` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_advances_jobId` ON `advances` (`jobId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_advances_epochDay` ON `advances` (`epochDay`)")
+            }
+        }
+
+        /** v3: fixed monthly advance per job; payment method and cheque series on payments. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `fixedAdvance` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `payments` ADD COLUMN `method` TEXT NOT NULL DEFAULT 'OTHER'")
+                db.execSQL("ALTER TABLE `payments` ADD COLUMN `chequeFirstNumber` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `payments` ADD COLUMN `chequeCount` INTEGER")
+                db.execSQL("ALTER TABLE `payments` ADD COLUMN `chequeFromEpochDay` INTEGER")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    }
+}
