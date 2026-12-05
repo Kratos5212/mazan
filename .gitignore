@@ -12,3 +12,5 @@ web/dist/
 /dist/
 *.apk
 .env
+!download/mazan.apk
+__pycache__/
