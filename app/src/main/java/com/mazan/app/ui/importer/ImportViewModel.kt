@@ -144,7 +144,9 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         val prevMonth = plan.ym.minusMonths(1)
         val prev = plans.withIndex().firstOrNull { (k, o) -> k != i && groupKey(o, k) == key && o.ym == prevMonth }?.value?.let { PrevSlip(it.p.advances, it.p.bonus) }
             ?: stored.firstOrNull { plan.jobId != -1L && it.jobId == plan.jobId && it.year == prevMonth.year && it.month == prevMonth.monthValue }?.let { PrevSlip(it.advances, it.bonus) }
-        return ImportLogic.payslipChanges(job, settings, plan.p, newest = isNewest(i, plans, stored), prev = prev)
+        val newest = isNewest(i, plans, stored)
+        val newestOverall = newest && plans.none { it.ym > plan.ym } && stored.none { YearMonth.of(it.year, it.month) > plan.ym }
+        return ImportLogic.payslipChanges(job, settings, plan.p, newest = newest, prev = prev, newestOverall = newestOverall)
     }
 
     fun isNewest(i: Int, plans: List<SlipPlan>, stored: List<PayslipEntity>) = newestIn(i, plans, stored)

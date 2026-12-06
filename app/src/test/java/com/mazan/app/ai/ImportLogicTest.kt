@@ -134,9 +134,15 @@ class ImportLogicTest {
         assertTrue(ch.none { it.key == "pension" })
     }
 
-    @Test fun olderPayslipsChangeNothingTimeDependent() {
-        val ch = ImportLogic.payslipChanges(job, settings, ParsedPayslip(hourlyRate = 35.0, employer = "קפה", startDate = "2024-05-01"), false, null)
-        assertEquals(setOf("employer", "start"), ch.map { it.key }.toSet())
+    @Test fun anOlderPayslipChangesNothing() {
+        val ch = ImportLogic.payslipChanges(job, settings, ParsedPayslip(hourlyRate = 35.0, employer = "קפה", startDate = "2024-05-01", creditPoints = 3.0), false, null)
+        assertEquals(emptyList<String>(), ch.map { it.key })
+    }
+
+    @Test fun creditPointsOnlyFromTheNewestPayslipOfAllJobs() {
+        val p = ParsedPayslip(creditPoints = 3.0)
+        assertEquals(null, ImportLogic.payslipChanges(job, settings, p, true, null, newestOverall = false).firstOrNull { it.key == "credit" })
+        assertEquals("credit", ImportLogic.payslipChanges(job, settings, p, true, null, newestOverall = true).firstOrNull { it.key == "credit" }?.key)
     }
 
     @Test fun fixedAdvanceOnlyWhenItRepeats() {

@@ -133,14 +133,17 @@ object ImportLogic {
     private fun money(v: Double) = formatMoney(v, true)
 
     /**
-     * Settings the payslip says are different. Rates and funds only come from the newest payslip of the job;
-     * employer (when missing) and the job start date come from any payslip.
+     * Settings the payslip says are different. Settings change only from the newest payslip of the job (an older one
+     * never overwrites newer info); credit points, one value for all jobs, only from the newest payslip of any job.
      */
-    fun payslipChanges(job: JobEntity, settings: AppSettings, p: ParsedPayslip, newest: Boolean, prev: PrevSlip?): List<SettingChange> {
+    fun payslipChanges(
+        job: JobEntity, settings: AppSettings, p: ParsedPayslip, newest: Boolean, prev: PrevSlip?, newestOverall: Boolean = newest,
+    ): List<SettingChange> {
         val out = mutableListOf<SettingChange>()
         fun add(key: String, label: Int, from: String, to: String, apply: (JobEntity, AppSettings) -> Pair<JobEntity, AppSettings>) {
             out += SettingChange(key, label, from, to, apply)
         }
+        if (!newest) return out
 
         p.employer?.trim()?.takeIf { it.isNotEmpty() && job.employer.isBlank() }?.let { e ->
             add("employer", R.string.employer, "—", e) { j, s -> j.copy(employer = e) to s }
@@ -148,7 +151,6 @@ object ImportLogic {
         p.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it.toEpochDay() != job.startEpochDay }?.let { d ->
             add("start", R.string.start_date, formatDate(job.startDate), formatDate(d)) { j, s -> j.copy(startEpochDay = d.toEpochDay()) to s }
         }
-        if (!newest) return out
 
         if (job.payType == PayType.HOURLY) {
             p.hourlyRate?.takeIf { it > 0 && abs(it - job.hourlyRate) > 0.01 }?.let { v ->
@@ -218,7 +220,7 @@ object ImportLogic {
         }
 
         p.creditPoints?.takeIf { it > 0 }?.let { cp ->
-            if (abs(cp - settings.creditPoints) > 0.01) {
+            if (newestOverall && abs(cp - settings.creditPoints) > 0.01) {
                 add("credit", R.string.credit_points, formatNumber(settings.creditPoints), formatNumber(cp)) { j, s -> j to s.copy(creditPoints = cp) }
             }
             if (job.taxMode == TaxMode.SECONDARY && p.fixedTaxRatePct == null) {

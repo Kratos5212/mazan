@@ -180,7 +180,8 @@ function planAll(d: Data, slips: ParsedPayslip[], jobFor: number[]): Plan[] {
     const prevAdvances = prevBatch ? prevBatch.advances ?? null : prevStored ? prevStored.advances ?? null : undefined
     const prevBonus = prevBatch ? prevBatch.bonus ?? null : prevStored ? prevStored.bonus ?? null : undefined
     const newest = !batchLater && !storedLater
-    return { key, job, isNew, ym, newest, changes: payslipChanges(job, d.settings, p, { newest, prevAdvances, prevBonus }) }
+    const newestOverall = newest && !slips.some((q) => ymOfSlip(q) > ym) && !d.payslips.some((s) => slipYm(s) > ym)
+    return { key, job, isNew, ym, newest, changes: payslipChanges(job, d.settings, p, { newest, newestOverall, prevAdvances, prevBonus }) }
   })
 }
 

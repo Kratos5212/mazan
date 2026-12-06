@@ -89,9 +89,13 @@ describe('settings from a payslip', () => {
     const ch = payslipChanges(job, settings, { gross: 7000, pensionEmployee: 301 }, { newest: true })
     expect(ch.find((c) => c.key === 'pensionPct')).toBeUndefined()
   })
-  it('older payslips change nothing time-dependent', () => {
-    const ch = payslipChanges(job, settings, { hourlyRate: 35, employer: 'קפה', startDate: '2024-05-01' }, { newest: false })
-    expect(ch.map((c) => c.key).sort()).toEqual(['employer', 'startDate'])
+  it('an older payslip changes nothing', () => {
+    expect(payslipChanges(job, settings, { hourlyRate: 35, employer: 'קפה', startDate: '2024-05-01', creditPoints: 3 }, { newest: false })).toEqual([])
+  })
+  it('credit points only from the newest payslip of all jobs', () => {
+    const p = { creditPoints: 3 }
+    expect(payslipChanges(job, settings, p, { newest: true, newestOverall: false }).find((c) => c.key === 'creditPoints')).toBeUndefined()
+    expect(payslipChanges(job, settings, p, { newest: true, newestOverall: true }).find((c) => c.key === 'creditPoints')).toBeDefined()
   })
   it('fixed advance only when it repeats', () => {
     expect(payslipChanges(job, settings, { advances: 1000 }, { newest: true, prevAdvances: 1000 }).find((c) => c.key === 'fixedAdvance')?.to).toEqual({ kind: 'money', v: 1000 })

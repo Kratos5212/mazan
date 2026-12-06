@@ -128,8 +128,10 @@ const pct = (v: number): ChangeValue => ({ kind: 'pct', v })
 const none: ChangeValue = { kind: 'none' }
 
 export interface ChangeContext {
-  /** No later payslip exists for this job (stored or in this batch). Rates/funds change only from the newest. */
+  /** No later payslip exists for this job (stored or in this batch). Settings change only from the newest. */
   newest: boolean
+  /** No later payslip for any job: credit points (one value for all jobs) change only from the newest of all. */
+  newestOverall?: boolean
   /** Advances on the previous month's payslip for this job: undefined = no such payslip. */
   prevAdvances?: number | null
   /** Bonus on the previous month's payslip for this job: undefined = no such payslip. */
@@ -140,14 +142,13 @@ export function payslipChanges(job: Job, settings: Settings, p: ParsedPayslip, c
   const out: Change[] = []
   const add = (key: ChangeKey, from: ChangeValue, to: ChangeValue, apply: Change['apply']) => out.push({ key, from, to, apply })
 
-  // Facts that don't change over time: from any payslip.
+  // Settings change only from the newest payslip: an older one never overwrites newer info.
+  if (!ctx.newest) return out
   if (p.employer?.trim() && !job.employer.trim())
     add('employer', none, { kind: 'text', v: p.employer.trim() }, (j, s) => [{ ...j, employer: p.employer!.trim() }, s])
   const start = parseIsoDay(p.startDate)
   if (start !== null && start !== job.startEpochDay)
     add('startDate', { kind: 'day', v: job.startEpochDay }, { kind: 'day', v: start }, (j, s) => [{ ...j, startEpochDay: start }, s])
-
-  if (!ctx.newest) return out
 
   if (job.payType === 'HOURLY' && pos(p.hourlyRate) && Math.abs(p.hourlyRate - job.hourlyRate) > 0.01)
     add('hourlyRate', money(job.hourlyRate), money(p.hourlyRate), (j, s) => [{ ...j, hourlyRate: p.hourlyRate! }, s])
@@ -191,7 +192,7 @@ export function payslipChanges(job: Job, settings: Settings, p: ParsedPayslip, c
       (j, s) => [{ ...j, studyFundProvider: p.studyFundProvider!.trim(), studyFundEnabled: true }, s])
 
   if (pos(p.creditPoints)) {
-    if (Math.abs(p.creditPoints - settings.creditPoints) > 0.01)
+    if ((ctx.newestOverall ?? true) && Math.abs(p.creditPoints - settings.creditPoints) > 0.01)
       add('creditPoints', { kind: 'num', v: settings.creditPoints }, { kind: 'num', v: p.creditPoints }, (j, s) => [j, { ...s, creditPoints: p.creditPoints! }])
     if (job.taxMode === 'SECONDARY' && !pos(p.fixedTaxRatePct))
       add('taxMain', { kind: 'text', v: 'SECONDARY' }, { kind: 'text', v: 'PRIMARY' }, (j, s) => [{ ...j, taxMode: 'PRIMARY' }, s])
