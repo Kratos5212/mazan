@@ -21,7 +21,7 @@ export const catLabel = (c: PaymentCategory) => t({
 }[c])
 export const insLabel = (i: InsuranceType) => t('ins_' + i.toLowerCase())
 export const fieldLabel = (f: CheckField) => t({
-  GROSS: 'gross', NET: 'net', INCOME_TAX: 'income_tax', NATIONAL_INSURANCE: 'national_insurance', HEALTH_TAX: 'health_tax',
+  GROSS: 'gross', NET_SALARY: 'net_salary', NET: 'net_to_pay', EMPLOYER_PENSION: 'employer_pension', SEVERANCE: 'severance', BONUS: 'bonus', MEALS: 'meals', INCOME_TAX: 'income_tax', NATIONAL_INSURANCE: 'national_insurance', HEALTH_TAX: 'health_tax',
   PENSION: 'pension_employee', STUDY_FUND: 'study_fund_employee', TRAVEL: 'travel', HOURLY_RATE: 'hourly_rate',
   HOURS_TOTAL: 'hours_total', HOURS_100: 'hours_100', HOURS_125: 'hours_125', HOURS_150: 'hours_150', HOURS_175: 'hours_175', HOURS_200: 'hours_200',
 }[f])

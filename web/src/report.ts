@@ -3,8 +3,9 @@ import { holidaysBetween, restWindows, type Holiday } from './domain/calendar'
 import { combine, computeShifts, monthResult, type CombinedMonth, type JobMonthResult, type ShiftResult } from './domain/engine'
 import { lawForYear, type LawParams } from './domain/law'
 import { occurrences } from './domain/recurrence'
-import { type Day, type YM, dayStartMillis, today as todayFn, ymFirstDay, ymLastDay, ymOfDay, ymYear, ilDay } from './domain/time'
-import { type Data, type Job, type Payment, type PaymentMark, type Shift, jobRules, paymentRule, restConfig, shiftInput } from './model'
+import { type Day, type YM, dayStartMillis, today as todayFn, ymFirstDay, ymLastDay, ymOf, ymOfDay, ymYear, ilDay } from './domain/time'
+import { compare, type CheckItem } from './domain/check'
+import { type Data, type Job, type Payment, type PaymentMark, type Payslip, type Shift, jobRules, paymentRule, restConfig, shiftInput } from './model'
 
 export interface MonthReport {
   month: YM
@@ -18,7 +19,14 @@ export interface MonthReport {
   /** Effective salary advance per job in this month (payslip > recorded > fixed; never summed across sources). */
   advances: Map<number, AdvanceInfo>
   advancesTotal: number
+  /** Meals and other voluntary deductions per job (payslip figure, else the job's meals estimate). */
+  voluntary: Map<number, VoluntaryInfo>
+  voluntaryTotal: number
+  /** Bonus taken from this month's payslip on top of what the app knew, per job. */
+  payslipBonus: Map<number, number>
 }
+
+export interface VoluntaryInfo { meals: number; mealsSource: 'PAYSLIP' | 'ESTIMATE'; other: number }
 
 export type AdvanceSource = 'PAYSLIP' | 'MANUAL' | 'FIXED'
 export interface AdvanceInfo {
@@ -68,6 +76,7 @@ export function computeReport(d: Data, month: YM, now: number): MonthReport {
     ?? d.jobs.find((j) => j.taxMode === 'PRIMARY' && !j.archived)?.id
 
   const results = new Map<number, JobMonthResult>()
+  const payslipBonus = new Map<number, number>()
   const shiftResults = new Map<number, ShiftResult>()
   for (const job of d.jobs) {
     const inputs = shifts.filter((s) => s.jobId === job.id).map((s) => shiftInput(s, now))
@@ -77,7 +86,16 @@ export function computeReport(d: Data, month: YM, now: number): MonthReport {
     const res = computeShifts(rules, inputs, windows, law)
     res.forEach((r) => shiftResults.set(r.shiftId, r))
     if (!inMonth && job.payType === 'HOURLY') continue
-    results.set(job.id, monthResult(rules, inputs, res, month, law, job.id === creditJobId ? st.creditPoints : 0))
+    const cp = job.id === creditJobId ? st.creditPoints : 0
+    let result = monthResult(rules, inputs, res, month, law, cp)
+    // A bonus on this month's payslip that the app doesn't know about counts (gross, tax, net), like its advances.
+    const slip = d.payslips.find((p) => p.jobId === job.id && p.year === ymYear(month) && p.month === (month % 12) + 1 && p.bonus != null)
+    const extra = (slip?.bonus ?? 0) - result.bonuses
+    if (extra > 1) {
+      result = monthResult({ ...rules, monthlyBonus: (rules.monthlyBonus ?? 0) + extra }, inputs, res, month, law, cp)
+      payslipBonus.set(job.id, extra)
+    }
+    results.set(job.id, result)
   }
   const recorded = new Map<number, number>()
   for (const a of d.advances) if (ymOfDay(a.epochDay) === month) recorded.set(a.jobId, (recorded.get(a.jobId) ?? 0) + a.amount)
@@ -91,8 +109,18 @@ export function computeReport(d: Data, month: YM, now: number): MonthReport {
     advances.set(job.id, info)
     if (results.has(job.id)) advancesTotal += info.amount
   }
+  const voluntary = new Map<number, VoluntaryInfo>()
+  let voluntaryTotal = 0
+  for (const [jobId, res] of results) {
+    const slip = d.payslips.find((p) => p.jobId === jobId && p.year === y && p.month === mo)
+    const meals = slip?.meals ?? res.meals
+    const other = slip?.otherDeductions ?? 0
+    if (meals <= 0 && other <= 0) continue
+    voluntary.set(jobId, { meals, mealsSource: slip?.meals != null ? 'PAYSLIP' : 'ESTIMATE', other })
+    voluntaryTotal += meals + other
+  }
   return {
-    advances, advancesTotal,
+    advances, advancesTotal, voluntary, voluntaryTotal, payslipBonus,
     month, jobs: d.jobs,
     shifts: shifts.filter((s) => ymOfDay(ilDay(s.startMillis)) === month),
     results, shiftResults, combined: combine([...results.values()], law, st.creditPoints), law,
@@ -164,4 +192,18 @@ export function dueItems(d: Data, from: Day, to: Day, today: Day = todayFn()): D
     }
   }
   return out.sort((a, b) => a.date - b.date || a.payment.title.localeCompare(b.payment.title))
+}
+
+/** Payslip check items (the report already counts a payslip bonus the app didn't know about). */
+export function payslipCheck(d: Data, p: Payslip, now: number): CheckItem[] {
+  const report = monthReport(d, ymOf(p.year, p.month), now)
+  const res = report.results.get(p.jobId)
+  const job = d.jobs.find((j) => j.id === p.jobId)
+  if (!res || !job) return []
+  const items = compare(res, p, job.payType === 'HOURLY' ? job.hourlyRate : null, report.advances.get(p.jobId)?.expected ?? 0)
+  const extra = report.payslipBonus.get(p.jobId) ?? 0
+  if (!extra) return items
+  // The bonus itself is still shown as something the app didn't have.
+  const known = compare({ ...res, bonuses: res.bonuses - extra }, { bonus: p.bonus }, null)[0]
+  return items.map((i) => (i.field === 'BONUS' ? known : i))
 }

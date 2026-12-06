@@ -44,12 +44,14 @@ This is a test build, so Android may show a warning (it isn't from the Play Stor
 - **כמה עבודות** – שעתי, חודשי או גלובלי, היקף משרה, עבודה ראשית ומשנית
 - **חישוב שכר** – ברוטו, מס הכנסה לפי נקודות זיכוי, ביטוח לאומי ומס בריאות, פנסיה וקרן השתלמות, נסיעות
 - **מפרעות** – רישום ידני לפני שהתלוש יוצא, בלי ספירה כפולה כשהתלוש מגיע
-- **בדיקת תלוש** – השוואה בין התלוש לחישוב והצגת הפערים
+- **ארוחות, בונוסים ונסיעות חודשיות** – ניכוי ארוחות לפי משמרת או חודשי, בונוס קבוע, נסיעות בסכום קבוע
+- **בדיקת תלוש** – השוואה שורה-שורה: ברוטו, שכר נטו, נטו לתשלום, מסים, פנסיה והפרשות מעסיק, נסיעות, בונוס, ארוחות, ויתרות חופשה ומחלה
 - **תשלומים** – חשבונות, ביטוחים, מסים ומקדמות, שכר דירה בצ'קים עם מעקב מספרי צ'קים ותזכורת כשנגמרים
 - **ייבוא חכם** – סורקים תלושים ומסמכים (עד 20 קבצים) והאפליקציה מעדכנת לבד את ההגדרות: תעריף, נסיעות, פנסיה, נקודות זיכוי ועוד
+- **ייבוא משמרות מאפליקציה אחרת** – משתפים את קובץ הגיבוי (למשל ‎.myshifts של "המשמרות שלי") ישירות למאזן, וכל השעות הקודמות נכנסות
 - **גיבוי ושחזור**, ייצוא ליומן, מצב כהה
 
-Shifts with overtime, Shabbat/holiday and night rates · multiple jobs · net pay with income tax, Bituah Leumi, health tax, pension and study fund · salary advances counted once · payslip checker · bills, insurance, taxes and rent by cheque with cheque tracking · AI import of payslips and documents that updates your settings automatically · backup, calendar export, dark mode.
+Shifts with overtime, Shabbat/holiday and night rates · multiple jobs · net pay with income tax, Bituah Leumi, health tax, pension and study fund · salary advances counted once · meals, fixed bonus and monthly travel · line-by-line payslip checker · import past shifts from another shift app's backup file · bills, insurance, taxes and rent by cheque with cheque tracking · AI import of payslips and documents that updates your settings automatically · backup, calendar export, dark mode.
 
 ### ייבוא חכם · AI import
 

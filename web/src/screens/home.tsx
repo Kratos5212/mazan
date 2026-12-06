@@ -137,7 +137,7 @@ function MonthCard({ r }: { r: ReturnType<typeof monthReport> }) {
         <Stat label={t('shifts')} value={shifts} />
         <Stat label={t('overtime')} value={hm(ot)} />
       </div>
-      {r.advancesTotal > 0 && <Row label={t('net_to_pay')} value={money(r.combined.net - r.advancesTotal)} />}
+      {r.advancesTotal + r.voluntaryTotal > 0 && <Row label={t('net_to_pay')} value={money(r.combined.net - r.advancesTotal - r.voluntaryTotal)} />}
       {r.combined.tips > 0 && <Row label={t('tips')} value={money(r.combined.tips)} />}
     </Card>
   )

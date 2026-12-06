@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Camera, FileText, ImagePlus, ScanText, X } from 'lucide-preact'
 import { t } from '../i18n'
 import { addPayments, addShifts, getData, saveJob, savePayslip, setSettings, useData } from '../store'
-import { analyzeEach, type ImportResult, type ParsedPayslip, type ParsedShift } from '../ai'
+import { analyze, analyzeEach, analyzeText, prepare, type ImportResult, type ParsedPayslip, type ParsedShift } from '../ai'
+import { asText, parseShiftBackup } from '../backup'
 import { dayTimeMillis, parseHm, parseIsoDay, today, ymOfDay, ymOf, type YM } from '../domain/time'
 import { dateMedium, dayShort, ltr, money, num } from '../format'
 import { catLabel, methodLabel, recLabel } from '../labels'
@@ -16,6 +17,20 @@ import { isEmbedded } from '../platform'
 type St = { k: 'idle' } | { k: 'working'; done: number; total: number } | { k: 'error'; msg: string } | { k: 'review'; r: ImportResult; errors: string[] }
 
 const MAX_FILES = 20
+
+/** Images and PDFs go to Gemini; anything else is treated as another app's backup/export file. */
+const isAiFile = (f: File) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(pdf|jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)
+
+class FileError extends Error {}
+
+async function readBackup(f: File, key: string, model: string, ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
+  const bytes = new Uint8Array(await f.arrayBuffer())
+  const shifts = await parseShiftBackup(bytes)
+  if (shifts) return { documentType: 'shift_schedule', summary: t('backup_found_shifts', shifts.length), payslips: [], shifts, payments: [] }
+  const text = asText(bytes)
+  if (text && key.trim()) return analyzeText(key, model, text, ctx)
+  throw new FileError(t('backup_unknown', f.name))
+}
 
 export function Importer() {
   const d = useData()
@@ -33,11 +48,13 @@ export function Importer() {
     setSt({ k: 'working', done: 0, total: files.length })
     try {
       const s = getData().settings
-      const outs = await analyzeEach(s.geminiKey, s.geminiModel, files,
-        { personName: s.displayName, jobNames: getData().jobs.filter((j) => !j.archived).map((j) => j.name) },
-        (done, total) => setSt({ k: 'working', done, total }))
+      const ctx = { personName: s.displayName, jobNames: getData().jobs.filter((j) => !j.archived).map((j) => j.name) }
+      const outs = await analyzeEach(s.geminiKey, s.geminiModel, files, ctx,
+        (done, total) => setSt({ k: 'working', done, total }), undefined,
+        async (f) => (isAiFile(f) ? analyze(s.geminiKey, s.geminiModel, [await prepare(f)], ctx) : readBackup(f, s.geminiKey, s.geminiModel, ctx)))
       const results = outs.flatMap((o) => (o.result ? [o.result] : []))
-      const errors = outs.filter((o) => o.error).map((o) => (files.length > 1 ? t('file_failed', o.index + 1, aiErrorText(o.error)) : aiErrorText(o.error)))
+      const errText = (e: unknown) => (e instanceof FileError ? e.message : aiErrorText(e))
+      const errors = outs.filter((o) => o.error).map((o) => (files.length > 1 ? t('file_failed', o.index + 1, errText(o.error)) : errText(o.error)))
       if (!results.length) setSt({ k: 'error', msg: errors.join('\n') })
       else setSt({ k: 'review', r: mergeResults(results), errors })
     } catch (e) { setSt({ k: 'error', msg: aiErrorText(e) }) }
@@ -51,7 +68,7 @@ export function Importer() {
       {!hasKey && <Banner kind="warn" title={t('import_need_key_title')} action={<button class="btn text" style={{ paddingInline: 0 }} onClick={() => nav('prefs')}>{t('open_settings')}</button>}>{t('import_need_key')}</Banner>}
       {st.k !== 'review' && <>
         {!files.length ? (
-          <div class="empty"><div class="circle"><ScanText /></div><h2>{t('import_title')}</h2><p>{t('import_body')}</p></div>
+          <div class="empty"><div class="circle"><ScanText /></div><h2>{t('import_title')}</h2><p>{t('import_body')}</p><p class="small muted">{t('import_files_hint')}</p></div>
         ) : (
           <Card title={t('selected_files')}>
             <div class="files">{files.map((f, i) => <Thumb file={f} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}</div>
@@ -61,11 +78,11 @@ export function Importer() {
           <button class="btn outline" onClick={() => pick.current?.click()}><ImagePlus />{t('pick_files')}</button>
           <button class="btn outline" onClick={() => cam.current?.click()}><Camera />{t('take_photo')}</button>
         </div>
-        <input ref={pick} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => { add((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = '' }} />
+        <input ref={pick} type="file" multiple hidden onChange={(e) => { add((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = '' }} />
         <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = '' }} />
         {st.k === 'working'
           ? <div class="empty"><div class="spinner" /><p>{st.total > 1 ? t('analyzing_n', Math.min(st.done + 1, st.total), st.total) : t('analyzing')}</p></div>
-          : <button class="btn wide" style={{ minHeight: '52px' }} disabled={!files.length || !hasKey} onClick={run}>{t('analyze')}</button>}
+          : <button class="btn wide" style={{ minHeight: '52px' }} disabled={!files.length || (!hasKey && files.some(isAiFile))} onClick={run}>{t('analyze')}</button>}
         {st.k === 'error' && <Banner kind="err"><span style={{ whiteSpace: 'pre-line' }}>{st.msg}</span></Banner>}
         <p class="small muted" style={{ margin: '4px' }}>{t('ai_web_note')}</p>
       </>}
@@ -95,7 +112,7 @@ function Thumb({ file, onRemove }: { file: File; onRemove: () => void }) {
 function toShift(jobId: number, p: ParsedShift): Shift | null {
   const day = parseIsoDay(p.date), s = parseHm(p.start), e = parseHm(p.end)
   if (day === null || s === null || e === null) return null
-  return { id: 0, jobId, startMillis: dayTimeMillis(day, s), endMillis: dayTimeMillis(e <= s ? day + 1 : day, e), breakMinutes: p.breakMinutes ?? 0, kind: 'WORK', bonus: 0, tips: 0, travel: true, note: p.note ?? '' }
+  return { id: 0, jobId, startMillis: dayTimeMillis(day, s), endMillis: dayTimeMillis(e <= s ? day + 1 : day, e), breakMinutes: p.breakMinutes ?? 0, kind: 'WORK', bonus: p.bonus ?? 0, tips: p.tips ?? 0, travel: true, note: p.note ?? '' }
 }
 
 const NEW_JOB = -1
@@ -123,7 +140,8 @@ const CHANGE_LABEL: Record<ChangeKey, string> = {
   hourlyRate: 'hourly_rate', monthlySalary: 'monthly_salary_gross', travelPerDay: 'travel_per_day', pensionPct: 'chg_pension_pct',
   pensionProvider: 'chg_pension_provider', studyPct: 'chg_study_pct', studyProvider: 'chg_study_provider', creditPoints: 'credit_points',
   taxMain: 'chg_tax_main', taxFixed: 'chg_tax_fixed', jobScope: 'job_scope', startDate: 'start_date', employer: 'employer',
-  globalOtPay: 'global_ot_pay', fixedAdvance: 'fixed_advance',
+  globalOtPay: 'global_ot_pay', fixedAdvance: 'fixed_advance', travelMonthly: 'travel_monthly', mealPerShift: 'meal_per_shift',
+  mealMonthly: 'meal_monthly', monthlyBonus: 'monthly_bonus',
 }
 
 function showValue(v: ChangeValue): string {
@@ -160,8 +178,9 @@ function planAll(d: Data, slips: ParsedPayslip[], jobFor: number[]): Plan[] {
     const prevBatch = slips.find((q, k) => k !== i && keyOf(k) === key && ymOfSlip(q) === ym - 1)
     const prevStored = isNew ? undefined : d.payslips.find((s) => s.jobId === job.id && slipYm(s) === ym - 1)
     const prevAdvances = prevBatch ? prevBatch.advances ?? null : prevStored ? prevStored.advances ?? null : undefined
+    const prevBonus = prevBatch ? prevBatch.bonus ?? null : prevStored ? prevStored.bonus ?? null : undefined
     const newest = !batchLater && !storedLater
-    return { key, job, isNew, ym, newest, changes: payslipChanges(job, d.settings, p, { newest, prevAdvances }) }
+    return { key, job, isNew, ym, newest, changes: payslipChanges(job, d.settings, p, { newest, prevAdvances, prevBonus }) }
   })
 }
 
@@ -171,6 +190,9 @@ function toPayslipFields(p: ParsedPayslip) {
     healthTax: p.healthTax ?? null, pensionEmployee: p.pensionEmployee ?? null, studyFund: p.studyFundEmployee ?? null,
     hoursTotal: p.hoursTotal ?? null, hours100: p.hours100 ?? null, hours125: p.hours125 ?? null, hours150: p.hours150 ?? null,
     hours175: p.hours175 ?? null, hours200: p.hours200 ?? null, travel: p.travel ?? null, hourlyRate: p.hourlyRate ?? null, advances: p.advances ?? null,
+    netSalary: p.netSalary ?? null, bonus: p.bonus ?? null, meals: p.meals ?? null, otherDeductions: p.otherDeductions ?? null,
+    employerPension: p.employerPension ?? null, severance: p.severance ?? null, pensionableSalary: p.pensionableSalary ?? null,
+    vacationBalance: p.vacationBalance ?? null, sickBalance: p.sickBalance ?? null,
   }
 }
 
@@ -223,7 +245,9 @@ function Review({ r, onDone }: { r: ImportResult; onDone: () => void }) {
     }
     setSlipsDone(true)
     if (changed) toast(t('auto_updated', changed))
-    if (slips.length === 1) replace('check-' + lastId)
+    // Shifts or payments from the same batch still waiting: stay on the review.
+    if ((r.shifts.length && !shiftsDone) || r.payments.length) toast(t('payslips_saved', slips.length) + (changed ? ' · ' + t('auto_updated', changed) : ''))
+    else if (slips.length === 1) replace('check-' + lastId)
     else {
       toast(t('payslips_saved', slips.length) + (changed ? ' · ' + t('auto_updated', changed) : ''))
       selectedMonth.set(Math.max(...plans.map((p) => p.ym)))
@@ -245,6 +269,7 @@ function Review({ r, onDone }: { r: ImportResult; onDone: () => void }) {
             {p.gross != null && <div class="row"><span>{t('gross')}</span><span class="v">{money(p.gross)}</span></div>}
             {p.net != null && <div class="row"><span>{t('net_to_pay')}</span><span class="v">{money(p.net)}</span></div>}
             {p.advances != null && p.advances > 0 && <div class="row"><span>{t('advances')}</span><span class="v">{money(p.advances)}</span></div>}
+            {p.meals != null && p.meals > 0 && <div class="row"><span>{t('meals')}</span><span class="v">{money(p.meals)}</span></div>}
             {p.hoursTotal != null && <div class="row"><span>{t('hours_total')}</span><span class="v">{num(p.hoursTotal)}</span></div>}
             {plan.changes.length > 0 && <>
               <div class="sub-head">{t('auto_updates')}</div>
@@ -292,7 +317,8 @@ function Review({ r, onDone }: { r: ImportResult; onDone: () => void }) {
           <button class="btn" disabled={shiftsDone || !shiftJob || !selShifts.some(Boolean)} onClick={() => {
             const existing = new Set(getData().shifts.filter((s) => s.jobId === shiftJob).map((s) => s.startMillis))
             const list = r.shifts.filter((_, i) => selShifts[i]).map((s) => toShift(shiftJob, s)).filter((s): s is Shift => !!s && !existing.has(s.startMillis))
-            addShifts(list); setShiftsDone(true); toast(t('shifts_added', list.length))
+            const picked = selShifts.filter(Boolean).length
+            addShifts(list); setShiftsDone(true); toast(t('shifts_added', list.length) + (picked > list.length ? ' · ' + t('shifts_overlap_skipped', picked - list.length) : ''))
           }}>{t('add_selected_shifts', selShifts.filter(Boolean).length)}</button>
         </Card>
       )}

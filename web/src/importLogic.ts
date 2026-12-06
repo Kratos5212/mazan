@@ -105,6 +105,7 @@ export function toPayment(p: ParsedPayment): Payment {
 export type ChangeKey =
   | 'hourlyRate' | 'monthlySalary' | 'travelPerDay' | 'pensionPct' | 'pensionProvider' | 'studyPct' | 'studyProvider'
   | 'creditPoints' | 'taxMain' | 'taxFixed' | 'jobScope' | 'startDate' | 'employer' | 'globalOtPay' | 'fixedAdvance'
+  | 'travelMonthly' | 'mealPerShift' | 'mealMonthly' | 'monthlyBonus'
 
 export type ChangeValue = { kind: 'money'; v: number } | { kind: 'num'; v: number } | { kind: 'pct'; v: number } | { kind: 'text'; v: string } | { kind: 'day'; v: number } | { kind: 'none' }
 
@@ -131,6 +132,8 @@ export interface ChangeContext {
   newest: boolean
   /** Advances on the previous month's payslip for this job: undefined = no such payslip. */
   prevAdvances?: number | null
+  /** Bonus on the previous month's payslip for this job: undefined = no such payslip. */
+  prevBonus?: number | null
 }
 
 export function payslipChanges(job: Job, settings: Settings, p: ParsedPayslip, ctx: ChangeContext): Change[] {
@@ -151,11 +154,25 @@ export function payslipChanges(job: Job, settings: Settings, p: ParsedPayslip, c
   if (job.payType !== 'HOURLY' && pos(p.monthlySalary) && Math.abs(p.monthlySalary - job.monthlySalary) > 1)
     add('monthlySalary', money(job.monthlySalary), money(p.monthlySalary), (j, s) => [{ ...j, monthlySalary: p.monthlySalary! }, s])
 
-  const tpd = pos(p.travelPerDay) ? p.travelPerDay : pos(p.travel) && pos(p.workDays) ? Math.round((p.travel / p.workDays) * 100) / 100 : null
-  if (tpd !== null && Math.abs(tpd - job.travelPerDay) > 0.01)
-    add('travelPerDay', money(job.travelPerDay), money(tpd), (j, s) => [{ ...j, travelPerDay: tpd }, s])
+  if (p.travelIsMonthly === true) {
+    if (pos(p.travel) && Math.abs(p.travel - job.travelMonthly) > 0.01)
+      add('travelMonthly', job.travelMonthly > 0 ? money(job.travelMonthly) : none, money(p.travel), (j, s) => [{ ...j, travelMonthly: p.travel!, travelPerDay: 0 }, s])
+  } else {
+    const tpd = pos(p.travelPerDay) ? p.travelPerDay : pos(p.travel) && pos(p.workDays) ? Math.round((p.travel / p.workDays) * 100) / 100 : null
+    if (tpd !== null && (Math.abs(tpd - job.travelPerDay) > 0.01 || job.travelMonthly > 0))
+      add('travelPerDay', money(job.travelPerDay), money(tpd), (j, s) => [{ ...j, travelPerDay: tpd, travelMonthly: 0 }, s])
+  }
 
-  const base = pos(p.gross) ? p.gross - (p.travel ?? 0) : 0
+  if (pos(p.meals)) {
+    if (pos(p.workDays)) {
+      const v = Math.round((p.meals / p.workDays) * 100) / 100
+      if (Math.abs(v - job.mealPerShift) > 0.01 || job.mealMonthly > 0)
+        add('mealPerShift', job.mealPerShift > 0 ? money(job.mealPerShift) : none, money(v), (j, s) => [{ ...j, mealPerShift: v, mealMonthly: 0 }, s])
+    } else if (Math.abs(p.meals - job.mealMonthly) > 1 || job.mealPerShift > 0)
+      add('mealMonthly', job.mealMonthly > 0 ? money(job.mealMonthly) : none, money(p.meals), (j, s) => [{ ...j, mealMonthly: p.meals!, mealPerShift: 0 }, s])
+  }
+
+  const base = pos(p.pensionableSalary) ? p.pensionableSalary : pos(p.gross) ? p.gross - (p.travel ?? 0) - (p.bonus ?? 0) : 0
   if (pos(p.pensionEmployee)) {
     const v = pos(p.pensionEmployeePct) ? p.pensionEmployeePct : base > 0 ? snap((p.pensionEmployee / base) * 100, [5, 5.5, 6, 6.5, 7]) : null
     if (v !== null && (!job.pensionEnabled || Math.abs(v - job.pensionEmployeePct) > 0.01))
@@ -196,6 +213,15 @@ export function payslipChanges(job: Job, settings: Settings, p: ParsedPayslip, c
       add('fixedAdvance', job.fixedAdvance > 0 ? money(job.fixedAdvance) : none, money(cur), (j, s) => [{ ...j, fixedAdvance: cur }, s])
     else if (job.fixedAdvance > 0 && cur === 0 && p.net != null && prev === 0)
       add('fixedAdvance', money(job.fixedAdvance), none, (j, s) => [{ ...j, fixedAdvance: 0 }, s])
+  }
+  // Monthly bonus: same rule as the fixed advance.
+  if (ctx.prevBonus !== undefined) {
+    const prev = ctx.prevBonus ?? 0
+    const cur = p.bonus ?? 0
+    if (cur > 0 && Math.abs(prev - cur) <= 1 && Math.abs(job.monthlyBonus - cur) > 1)
+      add('monthlyBonus', job.monthlyBonus > 0 ? money(job.monthlyBonus) : none, money(cur), (j, s) => [{ ...j, monthlyBonus: cur }, s])
+    else if (job.monthlyBonus > 0 && cur === 0 && p.gross != null && prev === 0)
+      add('monthlyBonus', money(job.monthlyBonus), none, (j, s) => [{ ...j, monthlyBonus: 0 }, s])
   }
   return out
 }

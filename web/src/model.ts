@@ -36,6 +36,13 @@ export interface Job {
   jobScopePct: number
   /** Same advance every month (0 = none). Used only when a month has no recorded advance and no payslip. */
   fixedAdvance: number
+  /** Travel as a fixed monthly sum (0 = per day). */
+  travelMonthly: number
+  /** Same bonus every month (not pensionable). */
+  monthlyBonus: number
+  /** Meal deductions estimate (ניכוי ארוחות); a payslip's own figure wins. */
+  mealPerShift: number
+  mealMonthly: number
   paydayOfMonth: number
   defaultBreakMinutes: number
   archived: boolean
@@ -47,7 +54,7 @@ export const newJob = (o: Partial<Job> = {}): Job => ({
   globalOvertimeHours: 0, globalOvertimePay: 0, workWeek: 'FIVE', customDailyHours: null, weeklyOvertime: true,
   restDayPay: true, nightBonusPct: 0, travelPerDay: 0, travelMonthlyCap: 0, startEpochDay: today(),
   pensionEnabled: true, pensionEmployeePct: 6, pensionProvider: '', studyFundEnabled: false, studyFundEmployeePct: 2.5,
-  studyFundProvider: '', taxMode: 'PRIMARY', secondaryTaxRatePct: 47, jobScopePct: 100, fixedAdvance: 0, paydayOfMonth: 9, defaultBreakMinutes: 0,
+  studyFundProvider: '', taxMode: 'PRIMARY', secondaryTaxRatePct: 47, jobScopePct: 100, fixedAdvance: 0, travelMonthly: 0, monthlyBonus: 0, mealPerShift: 0, mealMonthly: 0, paydayOfMonth: 9, defaultBreakMinutes: 0,
   archived: false, createdAt: Date.now(), ...o,
 })
 
@@ -58,6 +65,7 @@ export const jobRules = (j: Job): JobRules => ({
   nightBonusPct: j.nightBonusPct, travelPerDay: j.travelPerDay, travelMonthlyCap: j.travelMonthlyCap,
   pensionEnabled: j.pensionEnabled, pensionEmployeePct: j.pensionEmployeePct, studyFundEnabled: j.studyFundEnabled,
   studyFundEmployeePct: j.studyFundEmployeePct, taxMode: j.taxMode, secondaryTaxRate: j.secondaryTaxRatePct / 100, jobScopePct: j.jobScopePct,
+  travelMonthly: j.travelMonthly ?? 0, monthlyBonus: j.monthlyBonus ?? 0, mealPerShift: j.mealPerShift ?? 0, mealMonthly: j.mealMonthly ?? 0,
 })
 
 export interface Shift {
@@ -142,7 +150,7 @@ export interface Payslip extends PayslipValues {
   createdAt: number
 }
 
-export const PAYSLIP_FIELDS = ['gross', 'net', 'advances', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'hoursTotal', 'hours100', 'hours125', 'hours150', 'hours175', 'hours200', 'travel', 'hourlyRate'] as const
+export const PAYSLIP_FIELDS = ['gross', 'net', 'advances', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'hoursTotal', 'hours100', 'hours125', 'hours150', 'hours175', 'hours200', 'travel', 'hourlyRate', 'netSalary', 'bonus', 'meals', 'otherDeductions', 'employerPension', 'severance', 'pensionableSalary', 'vacationBalance', 'sickBalance'] as const
 
 /** Salary advance (מפרעה / מקדמה על חשבון שכר): paid during the month, taken off that month's net. */
 export interface Advance { id: number; jobId: number; epochDay: number; amount: number; note: string }

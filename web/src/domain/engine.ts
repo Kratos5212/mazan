@@ -35,6 +35,11 @@ export interface JobRules {
   secondaryTaxRate: number
   /** היקף משרה for monthly/global salaries, 1–100 (%). */
   jobScopePct?: number
+  /** Fixed monthly travel; replaces per-day travel when > 0. */
+  travelMonthly?: number
+  monthlyBonus?: number
+  mealPerShift?: number
+  mealMonthly?: number
 }
 
 export interface ShiftInput {
@@ -96,6 +101,8 @@ export interface JobMonthResult {
   tips: number
   travel: number
   gross: number
+  /** Meal deductions estimate (taken off after net, like advances). */
+  meals: number
   pensionable: number
   pensionEmployee: number
   studyFundEmployee: number
@@ -283,13 +290,15 @@ export function monthResult(
   else if (job.payType === 'MONTHLY') { regularPay = job.monthlySalary; overtimePay = otValue }
   else { regularPay = job.monthlySalary; overtimePay = job.globalOvertimePay }
 
-  const bonuses = sum(inMonth, bonusOf)
+  const workDays = new Set(workRes.map((r) => r.workday)).size
+  const active = workDays > 0 || job.payType !== 'HOURLY'
+  const bonuses = sum(inMonth, bonusOf) + (active ? job.monthlyBonus ?? 0 : 0)
   const tips = sum(inMonth, (r) => byId.get(r.shiftId)?.tips ?? 0)
   const travelDays = new Set(workRes.filter((r) => byId.get(r.shiftId)?.travel !== false).map((r) => r.workday)).size
   let travel = travelDays * job.travelPerDay
   if (job.travelMonthlyCap > 0) travel = Math.min(travel, job.travelMonthlyCap)
-
-  const workDays = new Set(workRes.map((r) => r.workday)).size
+  if ((job.travelMonthly ?? 0) > 0 && active) travel = job.travelMonthly!
+  const meals = active ? (job.mealMonthly ?? 0) + (job.mealPerShift ?? 0) * workDays : 0
   const gross = regularPay + restPremium + overtimePay + nightPay + leavePay - sickDeduction + bonuses + travel
 
   const pensionable = Math.max(0, regularPay + leavePay - sickDeduction)
@@ -305,7 +314,7 @@ export function monthResult(
 
   return {
     jobId: job.id, shifts: inMonth, workDays, workedMinutes: sum(workRes, (r) => r.workedMinutes), grid,
-    regularPay, restPremium, overtimePay, nightPay, leavePay, sickDeduction, bonuses, tips, travel, gross,
+    regularPay, restPremium, overtimePay, nightPay, leavePay, sickDeduction, bonuses, tips, travel, gross, meals,
     pensionable, pensionEmployee, studyFundEmployee: studyFund, incomeTax: tax, nationalInsurance: bl, healthTax: health, net,
     employerPension: job.pensionEnabled ? pensionable * law.employerPensionPct / 100 : 0,
     employerSeverance: job.pensionEnabled ? pensionable * law.employerSeverancePct / 100 : 0,

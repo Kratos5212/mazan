@@ -2,21 +2,25 @@ import { useState } from 'preact/hooks'
 import { CircleAlert, Check, Pencil, Trash2, ThumbsUp } from 'lucide-preact'
 import { t } from '../i18n'
 import { deletePayslip, savePayslip, useData } from '../store'
-import { monthReport } from '../report'
-import { compare, type CheckField, type CheckItem } from '../domain/check'
+import { monthReport, payslipCheck } from '../report'
+import { type CheckField, type CheckItem } from '../domain/check'
 import { ymOf, ymMonth, ymYear } from '../domain/time'
 import { money, monthName, num, parseNum, ltr } from '../format'
 import { fieldLabel } from '../labels'
 import { PAYSLIP_FIELDS, type Payslip } from '../model'
 import { selectedMonth } from '../ui-state'
-import { Banner, Card, NumField, Page, SaveBar, Select, TopBar, back, nav, replace, useConfirm } from '../ui/kit'
+import { Banner, Card, NumField, Page, Row, SaveBar, Select, TopBar, back, nav, replace, useConfirm } from '../ui/kit'
 
 const FIELD_LABEL: Record<(typeof PAYSLIP_FIELDS)[number], string> = {
   gross: 'gross', net: 'net_to_pay', advances: 'advances', incomeTax: 'income_tax', nationalInsurance: 'national_insurance', healthTax: 'health_tax',
   pensionEmployee: 'pension_employee', studyFund: 'study_fund_employee', hoursTotal: 'hours_total', hours100: 'hours_100',
   hours125: 'hours_125', hours150: 'hours_150', hours175: 'hours_175', hours200: 'hours_200', travel: 'travel', hourlyRate: 'hourly_rate',
+  netSalary: 'net_salary', bonus: 'bonus', meals: 'meals', otherDeductions: 'other_deductions', employerPension: 'employer_pension',
+  severance: 'severance', pensionableSalary: 'pensionable_salary', vacationBalance: 'vacation_balance', sickBalance: 'sick_balance',
 }
-const MONEY_FIELDS = new Set(['gross', 'net', 'advances', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'travel', 'hourlyRate'])
+const MONEY_FIELDS = new Set(['gross', 'netSalary', 'net', 'advances', 'meals', 'otherDeductions', 'bonus', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'employerPension', 'severance', 'pensionableSalary', 'travel', 'hourlyRate'])
+const DAY_FIELDS = new Set(['vacationBalance', 'sickBalance'])
+const ORDER = ['gross', 'netSalary', 'net', 'advances', 'meals', 'otherDeductions', 'bonus', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'employerPension', 'severance', 'pensionableSalary', 'travel', 'hourlyRate'] as const
 
 export function PayslipEdit({ id }: { id: number | null }) {
   const d = useData()
@@ -45,11 +49,15 @@ export function PayslipEdit({ id }: { id: number | null }) {
         <Select label={t('date')} value={ym} options={months} onValue={setYm} />
         <div class="section-h">{t('amounts')}</div>
         <div class="pair">
-          {PAYSLIP_FIELDS.filter((f) => MONEY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} prefix="₪" />)}
+          {ORDER.map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} prefix="₪" />)}
         </div>
         <div class="section-h">{t('hours')}</div>
         <div class="pair">
-          {PAYSLIP_FIELDS.filter((f) => !MONEY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} />)}
+          {PAYSLIP_FIELDS.filter((f) => !MONEY_FIELDS.has(f) && !DAY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} />)}
+        </div>
+        <div class="section-h">{t('balances_title')}</div>
+        <div class="pair">
+          {PAYSLIP_FIELDS.filter((f) => DAY_FIELDS.has(f)).map((f) => <NumField label={t(FIELD_LABEL[f])} value={vals[f]} onValue={(v) => setVals({ ...vals, [f]: v })} />)}
         </div>
       </div>
       <SaveBar><button class="btn wide" disabled={!jobId} onClick={save}>{t('save_and_check')}</button></SaveBar>
@@ -58,7 +66,8 @@ export function PayslipEdit({ id }: { id: number | null }) {
 }
 
 const HINT: Partial<Record<CheckField, string>> = {
-  GROSS: 'hint_gross', NET: 'hint_gross', INCOME_TAX: 'hint_tax', NATIONAL_INSURANCE: 'hint_bl', HEALTH_TAX: 'hint_bl',
+  GROSS: 'hint_gross', NET: 'hint_gross', NET_SALARY: 'hint_gross', BONUS: 'hint_bonus', MEALS: 'hint_meals',
+  EMPLOYER_PENSION: 'hint_employer', SEVERANCE: 'hint_employer', INCOME_TAX: 'hint_tax', NATIONAL_INSURANCE: 'hint_bl', HEALTH_TAX: 'hint_bl',
   PENSION: 'hint_pension', TRAVEL: 'hint_travel', HOURLY_RATE: 'hint_rate', HOURS_TOTAL: 'hint_hours', HOURS_100: 'hint_hours',
   HOURS_125: 'hint_overtime', HOURS_150: 'hint_overtime', HOURS_175: 'hint_overtime', HOURS_200: 'hint_overtime',
 }
@@ -71,8 +80,7 @@ export function PayslipCheck({ id }: { id: number }) {
   const job = d.jobs.find((j) => j.id === p.jobId)
   const month = ymOf(p.year, p.month)
   const res = monthReport(d, month, Date.now()).results.get(p.jobId)
-  const report = monthReport(d, month, Date.now())
-  const items = res ? compare(res, p, job?.payType === 'HOURLY' ? job.hourlyRate : null, report.advances.get(p.jobId)?.expected ?? 0) : []
+  const items = res ? payslipCheck(d, p, Date.now()) : []
   const against = items.filter((i) => i.status === 'AGAINST_YOU')
   const fmt = (i: CheckItem, v: number) => (FIELD_MONEY.has(i.field) ? money(v) : num(v, 2))
   return (
@@ -107,10 +115,17 @@ export function PayslipCheck({ id }: { id: number }) {
           </table>
         </Card>
       )}
+      {(p.vacationBalance != null || p.sickBalance != null) && (
+        <Card title={t('balances_title')}>
+          {p.vacationBalance != null && <Row label={t('vacation_balance')} value={t('days_n', num(p.vacationBalance, 2))} />}
+          {p.sickBalance != null && <Row label={t('sick_balance')} value={t('days_n', num(p.sickBalance, 2))} />}
+        </Card>
+      )}
+      {items.some((i) => i.field === 'BONUS' && i.status === 'IN_YOUR_FAVOR') && <Banner>{t('hint_bonus')}</Banner>}
       {[...new Set(against.map((i) => HINT[i.field]).filter(Boolean))].map((h) => <Banner>{t(h!)}</Banner>)}
       <p class="small muted" style={{ margin: '4px' }}>{t('check_disclaimer')}</p>
       {dialog}
     </Page>
   )
 }
-const FIELD_MONEY = new Set<CheckField>(['GROSS', 'NET', 'INCOME_TAX', 'NATIONAL_INSURANCE', 'HEALTH_TAX', 'PENSION', 'STUDY_FUND', 'TRAVEL', 'HOURLY_RATE'])
+const FIELD_MONEY = new Set<CheckField>(['GROSS', 'NET_SALARY', 'NET', 'EMPLOYER_PENSION', 'SEVERANCE', 'BONUS', 'MEALS', 'INCOME_TAX', 'NATIONAL_INSURANCE', 'HEALTH_TAX', 'PENSION', 'STUDY_FUND', 'TRAVEL', 'HOURLY_RATE'])

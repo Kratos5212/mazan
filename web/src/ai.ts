@@ -13,8 +13,14 @@ export interface ParsedPayslip {
   pensionProvider?: string | null; studyFundProvider?: string | null
   travelPerDay?: number | null; workDays?: number | null; pensionEmployeePct?: number | null; studyFundEmployeePct?: number | null
   jobScopePct?: number | null; startDate?: string | null; fixedTaxRatePct?: number | null; globalOvertimePay?: number | null
+  netSalary?: number | null; meals?: number | null; otherDeductions?: number | null; bonus?: number | null
+  travelIsMonthly?: boolean | null; pensionableSalary?: number | null; employerPension?: number | null; severance?: number | null
+  vacationBalance?: number | null; sickBalance?: number | null
 }
-export interface ParsedShift { date: string; start: string; end: string; breakMinutes?: number | null; note?: string | null }
+export interface ParsedShift {
+  date: string; start: string; end: string; breakMinutes?: number | null; note?: string | null
+  tips?: number | null; bonus?: number | null
+}
 export interface ParsedPayment {
   title: string; amount: number; dueDate?: string | null; recurrence?: string | null; intervalCount?: number | null
   installments?: number | null; category?: string | null; isIncome?: boolean | null; provider?: string | null
@@ -91,6 +97,7 @@ export interface FileOutcome { index: number; result?: ImportResult; error?: unk
 export async function analyzeEach(
   key: string, model: string, files: File[], ctx: { personName: string; jobNames: string[] },
   onProgress: (done: number, total: number) => void, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  runOne: (file: File) => Promise<ImportResult> = async (file) => analyze(key, model, [await prepare(file)], ctx),
 ): Promise<FileOutcome[]> {
   const out: FileOutcome[] = []
   for (let i = 0; i < files.length; i++) {
@@ -98,7 +105,7 @@ export async function analyzeEach(
     let attempt = 0
     for (;;) {
       try {
-        out.push({ index: i, result: await analyze(key, model, [await prepare(files[i])], ctx) })
+        out.push({ index: i, result: await runOne(files[i]) })
         break
       } catch (e) {
         if (e instanceof AiError && e.kind === 'QUOTA' && attempt < 3) { attempt++; await wait(20_000); continue }
@@ -122,6 +129,19 @@ export async function analyze(key: string, model: string, files: Attachment[], c
   const root = await call(`${BASE}/models/${model.trim() || 'gemini-flash-latest'}:generateContent`, key.trim(), payload)
   const text: string = (root.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('')
   return parseResult(text)
+}
+
+const BACKUP_NOTE = '\n- This file is a backup/export from a shift-tracking app: return every work shift in it (all dates).'
+
+/** A text file (e.g. a shift app's backup in an unknown format): Gemini reads it as text. */
+export async function analyzeText(key: string, model: string, text: string, ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
+  if (!key.trim()) throw new AiError('NO_KEY', 'No API key')
+  const payload = {
+    contents: [{ role: 'user', parts: [{ text: prompt(ctx) + BACKUP_NOTE }, { text: text.slice(0, 400_000) }] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json' },
+  }
+  const root = await call(`${BASE}/models/${model.trim() || 'gemini-flash-latest'}:generateContent`, key.trim(), payload)
+  return parseResult((root.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''))
 }
 
 export function parseResult(text: string): ImportResult {
@@ -163,9 +183,19 @@ They may be in Hebrew or English. Today is ${isoDay(today())}. Classify the docu
      "pensionEmployeePct": number|null (employee pension %, if printed), "studyFundEmployeePct": number|null,
      "jobScopePct": number|null (חלקיות / אחוז משרה, 1-100), "startDate": "YYYY-MM-DD"|null (תאריך תחילת עבודה),
      "fixedTaxRatePct": number|null (ONLY if a fixed / coordinated tax rate is printed, e.g. 47 or 10),
-     "globalOvertimePay": number|null (שעות נוספות גלובליות amount)
+     "globalOvertimePay": number|null (שעות נוספות גלובליות amount),
+     "netSalary": number|null (שכר נטו — after mandatory deductions, before voluntary ones),
+     "meals": number|null (ארוחות / אוכל / כלכלה deducted),
+     "otherDeductions": number|null (sum of all OTHER voluntary deductions, excluding advances and meals),
+     "bonus": number|null (sum of בונוס / פרמיה / מענק / תוספת lines in the payments table),
+     "travelIsMonthly": boolean|null (true when the נסיעות line is a fixed monthly sum, e.g. quantity 1),
+     "pensionableSalary": number|null (שכר לקופ"ג / שכר מבוטח),
+     "employerPension": number|null (קופ"ג מעסיק / תגמולי מעסיק),
+     "severance": number|null (פיצויים חודשי / פיצויי מעסיק),
+     "vacationBalance": number|null (current vacation-days balance: יתרה of חופש),
+     "sickBalance": number|null (current sick-days balance: יתרה of מחלה)
   } ],
-  "shifts": [ { "date": "YYYY-MM-DD", "start": "HH:MM", "end": "HH:MM", "breakMinutes": int|null, "note": string|null } ],
+  "shifts": [ { "date": "YYYY-MM-DD", "start": "HH:MM", "end": "HH:MM", "breakMinutes": int|null, "note": string|null, "tips": number|null, "bonus": number|null } ],
   "payments": [ {
      "title": string, "amount": number, "dueDate": "YYYY-MM-DD"|null,
      "recurrence": "once"|"weekly"|"monthly"|"yearly"|"every_n_months"|"installments"|null,
@@ -189,6 +219,16 @@ Rules:
 - Bills/receipts/insurance: one entry per distinct charge. Monthly direct debits (הוראת קבע) are "monthly". Payment plans (תשלומים) are "installments" with the count.
 - Tax advance payments (מקדמות מס הכנסה / ביטוח לאומי / מע"מ) use category "taxes".
 - Payslips: one entry per pay month (a PDF may contain several). Empty array if this is not a payslip.
+- Israeli payslips have ניכויי חובה (mandatory) and ניכויי רשות (voluntary) boxes. Mandatory lines named after a fund company
+  (כלל, הראל, מגדל, מנורה, הפניקס, אלטשולר שחם, מיטב, מור, אנליסט, ילין לפידות, הלמן אלדובי, מקפת, מבטחים…) are the employee
+  pension: pensionEmployee = the amount, pensionProvider = the name. A line containing השתלמות is studyFundEmployee.
+- In ניכויי רשות: מקדמה / מפרעה = advances; ארוחות / אוכל / כלכלה / מזון = meals; all the rest add up to otherDeductions.
+- net = נטו לתשלום (the final transfer). netSalary = שכר נטו.
+- travel = the amount of the נסיעות line. If its quantity is a number of days, travelPerDay = its rate; if the quantity is 1
+  (a fixed monthly sum), travelIsMonthly = true and travelPerDay = null.
+- hourlyRate = תעריף שעה. For שכר יסוד with an hourly rate, its quantity is the hours at 100% (hours100); hoursTotal = שעות עבודה.
+  workDays = ימי עבודה (the first number when written like 25/0).
+- creditPoints = נ. זיכוי / נקודות זיכוי. startDate = תחילת עבודה (DD/MM/YY means 20YY).
 - Cheques (צ'קים): if several cheques to the same payee with monthly dates are shown, return ONE payment: recurrence "monthly", method "cheque", dueDate = earliest cheque date, chequeNumber = lowest number, chequeCount = how many. Rent (שכר דירה) is category "housing".
 - A rental contract: one monthly "housing" payment with the amount and start date; if it says payment by cheques, method "cheque" and chequeCount if stated.
 - Insurance policies: category "insurance", fill provider, policyNumber, insuranceType, and renewalDate (end of the policy period) when shown.

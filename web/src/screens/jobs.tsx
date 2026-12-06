@@ -63,7 +63,8 @@ export function JobForm({ initial, isNew, law, onSave, onDelete, compact, saveLa
     travelPerDay: numText(initial.travelPerDay), travelMonthlyCap: numText(initial.travelMonthlyCap), pensionEmployeePct: numText(initial.pensionEmployeePct),
     studyFundEmployeePct: numText(initial.studyFundEmployeePct), secondaryTaxRatePct: numText(initial.secondaryTaxRatePct),
     paydayOfMonth: numText(initial.paydayOfMonth), defaultBreakMinutes: numText(initial.defaultBreakMinutes), jobScopePct: numText(initial.jobScopePct),
-    fixedAdvance: numText(initial.fixedAdvance),
+    fixedAdvance: numText(initial.fixedAdvance), travelMonthly: numText(initial.travelMonthly), monthlyBonus: numText(initial.monthlyBonus),
+    mealPerShift: numText(initial.mealPerShift), mealMonthly: numText(initial.mealMonthly),
   })
   const tx = (k: string) => ({ value: txt[k], onValue: (v: string) => setTxt({ ...txt, [k]: v }) })
   const n = (k: string, def = 0) => parseNum(txt[k]) ?? def
@@ -77,7 +78,8 @@ export function JobForm({ initial, isNew, law, onSave, onDelete, compact, saveLa
     pensionEmployeePct: n('pensionEmployeePct', 6), studyFundEmployeePct: n('studyFundEmployeePct', 2.5), secondaryTaxRatePct: n('secondaryTaxRatePct', 47),
     paydayOfMonth: Math.round(n('paydayOfMonth', 9)), defaultBreakMinutes: Math.round(n('defaultBreakMinutes')),
     jobScopePct: Math.min(100, Math.max(1, n('jobScopePct', 100))),
-    fixedAdvance: Math.max(0, n('fixedAdvance')),
+    fixedAdvance: Math.max(0, n('fixedAdvance')), travelMonthly: Math.max(0, n('travelMonthly')), monthlyBonus: Math.max(0, n('monthlyBonus')),
+    mealPerShift: Math.max(0, n('mealPerShift')), mealMonthly: Math.max(0, n('mealMonthly')),
   })
   const b = build()
   const valid = b.name && (b.payType === 'HOURLY' ? b.hourlyRate > 0 : b.monthlySalary > 0)
@@ -110,6 +112,7 @@ export function JobForm({ initial, isNew, law, onSave, onDelete, compact, saveLa
         </>}
         {belowMin && <Banner kind="warn">{t('below_min_wage')}</Banner>}
         {!compact && <NumField label={t('fixed_advance')} {...tx('fixedAdvance')} prefix="₪" hint={t('fixed_advance_hint')} />}
+        {!compact && <NumField label={t('monthly_bonus')} {...tx('monthlyBonus')} prefix="₪" hint={t('monthly_bonus_hint')} />}
 
         <div class="section-h">{t('hours_and_overtime')}</div>
         <Seg<WorkWeek> value={j.workWeek} onValue={(v) => set({ workWeek: v })} options={[['FIVE', t('week_five')], ['SIX', t('week_six')]]} />
@@ -127,6 +130,14 @@ export function JobForm({ initial, isNew, law, onSave, onDelete, compact, saveLa
           <NumField label={t('travel_cap')} {...tx('travelMonthlyCap')} prefix="₪" />
         </div>
         <div class="small muted">{t('travel_hint', money(law.travelDailyMax, true))}</div>
+        <NumField label={t('travel_monthly')} {...tx('travelMonthly')} prefix="₪" hint={t('travel_monthly_hint')} />
+
+        <div class="section-h">{t('meals_title')}</div>
+        <div class="pair">
+          <NumField label={t('meal_per_shift')} {...tx('mealPerShift')} prefix="₪" />
+          <NumField label={t('meal_monthly')} {...tx('mealMonthly')} prefix="₪" />
+        </div>
+        <div class="small muted">{t('meals_hint')}</div>
 
         {!more && <button class="btn outline" onClick={() => setMore(true)}>{t('more')}</button>}
         {more && <>
