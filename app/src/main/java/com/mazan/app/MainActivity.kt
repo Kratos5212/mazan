@@ -38,9 +38,13 @@ class MainActivity : AppCompatActivity() {
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.isNotEmpty() }?.let {
-                    container.pendingImports.value = it.take(6)
+                    container.pendingImports.value = it.take(com.mazan.app.ui.importer.ImportViewModel.MAX_FILES)
                     pendingRoute.value = "import"
                 }
+            }
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let {
+                container.pendingImports.value = listOf(it)
+                pendingRoute.value = "import"
             }
         }
         intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }

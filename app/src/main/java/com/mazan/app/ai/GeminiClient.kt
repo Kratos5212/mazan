@@ -58,7 +58,8 @@ class GeminiClient {
         }.sortedWith(compareByDescending<String> { "flash" in it }.thenByDescending { it })
     }
 
-    suspend fun analyze(key: String, model: String, files: List<Attachment>, context: ImportContext): ImportResult =
+    /** [backupText]: the text of a shift-app backup the app couldn't read itself; sent as text instead of a file. */
+    suspend fun analyze(key: String, model: String, files: List<Attachment>, context: ImportContext, backupText: String? = null): ImportResult =
         withContext(Dispatchers.IO) {
             if (key.isBlank()) throw AiException(AiException.Kind.NO_KEY, "No API key")
             val total = files.sumOf { it.bytes.size }
@@ -69,6 +70,10 @@ class GeminiClient {
                         put("role", "user")
                         putJsonArray("parts") {
                             add(buildJsonObject { put("text", Prompts.extraction(context)) })
+                            if (backupText != null) {
+                                add(buildJsonObject { put("text", Prompts.BACKUP_NOTE) })
+                                add(buildJsonObject { put("text", backupText) })
+                            }
                             files.forEach { f ->
                                 add(buildJsonObject {
                                     putJsonObject("inline_data") {
@@ -159,6 +164,8 @@ data class ImportContext(
 )
 
 object Prompts {
+    const val BACKUP_NOTE = "This file is a backup/export from a shift-tracking app: return every work shift in it. Its text follows."
+
     fun extraction(c: ImportContext): String = """
 You extract structured data for an Israeli personal work-hours & finance app. The user uploaded one or more images/PDFs.
 They may be in Hebrew or English. Analyze this one file. Today is ${c.today}. Classify the document and return ONLY JSON matching this schema:
@@ -186,9 +193,17 @@ They may be in Hebrew or English. Analyze this one file. Today is ${c.today}. Cl
      "startDate": "YYYY-MM-DD"|null (תאריך תחילת עבודה / ותק),
      "fixedTaxRatePct": number|null (only if the payslip states a fixed or coordinated tax rate, e.g. 47 or 10),
      "globalOvertimePay": number|null (שעות נוספות גלובליות amount),
-     "pensionProvider": string|null, "studyFundProvider": string|null
+     "pensionProvider": string|null, "studyFundProvider": string|null,
+     "netSalary": number|null (שכר נטו — after mandatory deductions, before voluntary ones),
+     "meals": number|null (ארוחות / אוכל / כלכלה deducted),
+     "otherDeductions": number|null (sum of all OTHER voluntary deductions, excluding advances and meals),
+     "bonus": number|null (sum of בונוס / פרמיה / מענק / תוספת lines in the payments table),
+     "travelIsMonthly": boolean|null (true when the נסיעות line is a fixed monthly sum, e.g. quantity 1),
+     "pensionableSalary": number|null (שכר לקופ"ג / שכר מבוטח), "employerPension": number|null (קופ"ג מעסיק / תגמולי מעסיק),
+     "severance": number|null (פיצויים חודשי / פיצויי מעסיק),
+     "vacationBalance": number|null (current vacation-days balance, יתרה of חופש), "sickBalance": number|null (יתרה of מחלה)
   } ] (empty array if no payslip; a PDF may contain several months — one entry per month),
-  "shifts": [ { "date": "YYYY-MM-DD", "start": "HH:MM", "end": "HH:MM", "breakMinutes": int|null, "note": string|null } ],
+  "shifts": [ { "date": "YYYY-MM-DD", "start": "HH:MM", "end": "HH:MM", "breakMinutes": int|null, "note": string|null, "tips": number|null, "bonus": number|null } ],
   "payments": [ {
      "title": string, "amount": number, "dueDate": "YYYY-MM-DD"|null,
      "recurrence": "once"|"weekly"|"monthly"|"yearly"|"every_n_months"|"installments"|null,
@@ -214,7 +229,16 @@ Rules:
 - Tax advance payments (מקדמות מס הכנסה / ביטוח לאומי / מע"מ) use category "taxes".
 - Cheques (צ'קים): if several cheques to the same payee with monthly dates are shown, return ONE payment: recurrence "monthly", method "cheque", dueDate = earliest cheque date, chequeNumber = lowest number, chequeCount = how many. Rent (שכר דירה) is category "housing".
 - A rental contract: one monthly "housing" payment with the amount and start date; if it says paid by cheques, method "cheque".
-- Payslip "net" is the final amount transferred (נטו לתשלום), after any advances.
+- Payslip "net" is the final amount transferred (נטו לתשלום), after any advances. netSalary = שכר נטו.
+- Israeli payslips have ניכויי חובה (mandatory) and ניכויי רשות (voluntary) boxes. Mandatory lines named after a fund company
+  (כלל, הראל, מגדל, מנורה, הפניקס, אלטשולר שחם, מיטב, מור, אנליסט, ילין לפידות, הלמן אלדובי, מקפת, מבטחים…) are the employee
+  pension: pensionEmployee = amount, pensionProvider = the name. A line with השתלמות is studyFundEmployee.
+- In ניכויי רשות: מקדמה / מפרעה = advances; ארוחות / אוכל / כלכלה / מזון = meals; all the rest add up to otherDeductions.
+- travel = amount of the נסיעות line. If its quantity is a number of days, travelPerDay = its rate; if the quantity is 1
+  (a fixed monthly sum), travelIsMonthly = true and travelPerDay = null.
+- hourlyRate = תעריף שעה; for שכר יסוד with an hourly rate, its quantity is hours at 100% (hours100) and hoursTotal =
+  שעות עבודה. workDays = ימי עבודה (first number when written like 25/0).
+- creditPoints = נ. זיכוי / נקודות זיכוי. startDate = תחילת עבודה (DD/MM/YY → 20YY).
 ${if (c.jobNames.isNotEmpty()) "- The user's jobs: ${c.jobNames.joinToString()}." else ""}
 """.trimIndent()
 }

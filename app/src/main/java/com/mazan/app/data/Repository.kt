@@ -1,7 +1,12 @@
 package com.mazan.app.data
 
 import androidx.room.withTransaction
+import com.mazan.app.domain.CheckField
+import com.mazan.app.domain.CheckItem
 import com.mazan.app.domain.CombinedMonth
+import com.mazan.app.domain.PayType
+import com.mazan.app.domain.PayslipCheck
+import com.mazan.app.domain.PayslipValues
 import com.mazan.app.domain.HebrewHolidays
 import com.mazan.app.domain.Holiday
 import com.mazan.app.domain.HolidayProvider
@@ -33,6 +38,10 @@ data class MonthReport(
     val advances: List<AdvanceEntity> = emptyList(),
     /** Effective advances per job (payslip > recorded > fixed), for jobs with a result this month. */
     val advanceInfo: Map<Long, JobAdvance> = emptyMap(),
+    /** Meals and other voluntary deductions per job with a result (payslip figures win over estimates). */
+    val voluntary: Map<Long, VoluntaryInfo> = emptyMap(),
+    /** Bonus taken from the month's payslip (on top of what the app knew), per job. Already included in [results]. */
+    val payslipBonus: Map<Long, Double> = emptyMap(),
 ) {
     val jobById = jobs.associateBy { it.id }
     val advancesTotal: Double = advanceInfo.filterKeys { it in results }.values.sumOf { it.amount }
@@ -41,8 +50,28 @@ data class MonthReport(
     fun advancesFor(jobId: Long) = advanceOf(jobId).amount
     /** The app's own figure, ignoring the payslip — what the payslip is checked against. */
     fun advancesWithoutPayslip(jobId: Long) = advanceOf(jobId).withoutPayslip
-    /** What actually reaches the bank this month: net minus salary advances already received. */
-    val netToPay get() = combined.net - advancesTotal
+    val voluntaryTotal: Double = voluntary.filterKeys { it in results }.values.sumOf { it.total }
+    val mealsTotal: Double get() = voluntary.filterKeys { it in results }.values.sumOf { it.meals }
+    val otherDeductionsTotal: Double get() = voluntary.filterKeys { it in results }.values.sumOf { it.other }
+    fun voluntaryOf(jobId: Long): VoluntaryInfo? = voluntary[jobId]
+
+    /**
+     * The payslip check for [p] against this month's figures. A bonus the app only knows from the payslip is part of the
+     * month's pay, but the BONUS line still shows it as something the app didn't have.
+     */
+    fun checkPayslip(p: PayslipEntity): List<CheckItem> {
+        val res = results[p.jobId] ?: return emptyList()
+        val job = jobById[p.jobId]
+        val rate = job?.hourlyRate?.takeIf { job.payType == PayType.HOURLY }
+        val items = PayslipCheck.compare(res, p.values(), rate, advancesWithoutPayslip(p.jobId), res.meals)
+        val extra = payslipBonus[p.jobId] ?: 0.0
+        if (extra <= 0) return items
+        val bonus = PayslipCheck.compare(res.copy(bonuses = res.bonuses - extra), PayslipValues(bonus = p.bonus), rate)
+            .firstOrNull { it.field == CheckField.BONUS } ?: return items
+        return items.map { if (it.field == CheckField.BONUS) bonus else it }
+    }
+    /** What actually reaches the bank this month: net minus advances already received, meals and other voluntary deductions. */
+    val netToPay get() = combined.net - advancesTotal - voluntaryTotal
 }
 
 data class DueItem(
@@ -113,6 +142,9 @@ class Repository(
 
         val results = LinkedHashMap<Long, JobMonthResult>()
         val shiftResults = HashMap<Long, ShiftResult>()
+        val payslipBonus = HashMap<Long, Double>()
+        fun slipOf(jobId: Long) = payslips.filter { it.jobId == jobId && it.year == month.year && it.month == month.monthValue }
+            .maxByOrNull { it.createdAt }
         for (job in jobs) {
             val jobShifts = shifts.filter { it.jobId == job.id }
             val inputs = jobShifts.map { it.toInput(now) }
@@ -123,16 +155,24 @@ class Repository(
             res.forEach { shiftResults[it.shiftId] = it }
             // Monthly salaries are paid even without logged shifts; hourly jobs need shifts.
             if (!inMonth && job.payType == com.mazan.app.domain.PayType.HOURLY) continue
-            results[job.id] = PayEngine.month(
-                rules, inputs, res, month, law,
-                creditPoints = if (job.id == creditJobId) settings.creditPoints else 0.0,
-            )
+            val credit = if (job.id == creditJobId) settings.creditPoints else 0.0
+            var result = PayEngine.month(rules, inputs, res, month, law, creditPoints = credit)
+            // A bonus on the payslip that the app doesn't know about counts in this month's pay (and its tax).
+            val extra = (slipOf(job.id)?.bonus ?: 0.0) - result.bonuses
+            if (extra > 1) {
+                result = PayEngine.month(rules.copy(monthlyBonus = rules.monthlyBonus + extra), inputs, res, month, law, creditPoints = credit)
+                payslipBonus[job.id] = extra
+            }
+            results[job.id] = result
         }
         val combined = CombinedMonth.of(results.values.toList(), law, settings.creditPoints)
         val monthAdvances = advances.filter { YearMonth.from(it.date) == month }
+        val voluntary = results.mapNotNull { (jobId, res) ->
+            val slip = slipOf(jobId)
+            VoluntaryInfo.of(slip?.meals, res.meals, slip?.otherDeductions)?.let { jobId to it }
+        }.toMap()
         val advanceInfo = results.keys.associateWith { jobId ->
-            val slip = payslips.filter { it.jobId == jobId && it.year == month.year && it.month == month.monthValue }
-                .maxByOrNull { it.createdAt }
+            val slip = slipOf(jobId)
             JobAdvance.of(
                 payslipAdvances = slip?.advances,
                 recorded = monthAdvances.filter { it.jobId == jobId }.sumOf { it.amount },
@@ -143,7 +183,7 @@ class Repository(
         return MonthReport(
             month, jobs, shifts.filter { YearMonth.from(it.toInput(now).workday) == month }, results, shiftResults,
             combined, law, calendar.holidaysBetween(month.atDay(1), month.atEndOfMonth()),
-            monthAdvances, advanceInfo,
+            monthAdvances, advanceInfo, voluntary, payslipBonus,
         )
     }
 

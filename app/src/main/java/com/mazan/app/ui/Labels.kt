@@ -163,7 +163,12 @@ val PaymentCategory.icon: ImageVector get() = when (this) {
 
 @Composable fun CheckField.label() = stringResource(when (this) {
     CheckField.GROSS -> R.string.gross
-    CheckField.NET -> R.string.net
+    CheckField.NET -> R.string.net_to_pay
+    CheckField.NET_SALARY -> R.string.net_salary
+    CheckField.EMPLOYER_PENSION -> R.string.employer_pension
+    CheckField.SEVERANCE -> R.string.severance
+    CheckField.BONUS -> R.string.bonus
+    CheckField.MEALS -> R.string.meals
     CheckField.INCOME_TAX -> R.string.income_tax
     CheckField.NATIONAL_INSURANCE -> R.string.national_insurance
     CheckField.HEALTH_TAX -> R.string.health_tax

@@ -27,7 +27,7 @@ class SettingChange(
 )
 
 /** The month's previous payslip of the same job, if any (stored or in the same import). */
-data class PrevSlip(val advances: Double?)
+data class PrevSlip(val advances: Double?, val bonus: Double? = null)
 
 object ImportLogic {
     fun norm(s: String?): String? = s?.trim()?.lowercase()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() }
@@ -160,15 +160,40 @@ object ImportLogic {
             }
         }
 
-        val perDay = p.travelPerDay ?: run {
-            val t = p.travel; val d = p.workDays
-            if (t != null && d != null && t > 0 && d > 0) round(t / d * 100) / 100 else null
-        }
-        perDay?.takeIf { it > 0 && abs(it - job.travelPerDay) > 0.01 }?.let { v ->
-            add("travel", R.string.travel_per_day, money(job.travelPerDay), money(v)) { j, s -> j.copy(travelPerDay = v) to s }
+        if (p.travelIsMonthly == true) {
+            p.travel?.takeIf { it > 0 && abs(it - job.travelMonthly) > 0.01 }?.let { v ->
+                add("travelMonthly", R.string.travel_monthly, if (job.travelMonthly > 0) money(job.travelMonthly) else "—", money(v)) { j, s ->
+                    j.copy(travelMonthly = v, travelPerDay = 0.0) to s
+                }
+            }
+        } else {
+            val perDay = p.travelPerDay ?: run {
+                val t = p.travel; val d = p.workDays
+                if (t != null && d != null && t > 0 && d > 0) round(t / d * 100) / 100 else null
+            }
+            perDay?.takeIf { it > 0 && abs(it - job.travelPerDay) > 0.01 }?.let { v ->
+                add("travel", R.string.travel_per_day, money(job.travelPerDay), money(v)) { j, s -> j.copy(travelPerDay = v, travelMonthly = 0.0) to s }
+            }
         }
 
-        val pensionable = (p.gross ?: 0.0) - (p.travel ?: 0.0)
+        // Meals: an average per shift when the work days are known (the amount varies month to month), else monthly.
+        p.meals?.takeIf { it > 0 }?.let { meals ->
+            val days = p.workDays?.takeIf { it > 0 }
+            if (days != null) {
+                val v = round(meals / days * 100) / 100
+                if (abs(v - job.mealPerShift) > 0.01) {
+                    add("mealPerShift", R.string.meal_per_shift, if (job.mealPerShift > 0) money(job.mealPerShift) else "—", money(v)) { j, s ->
+                        j.copy(mealPerShift = v, mealMonthly = 0.0) to s
+                    }
+                }
+            } else if (abs(meals - job.mealMonthly) > 1) {
+                add("mealMonthly", R.string.meal_monthly, if (job.mealMonthly > 0) money(job.mealMonthly) else "—", money(meals)) { j, s ->
+                    j.copy(mealMonthly = meals, mealPerShift = 0.0) to s
+                }
+            }
+        }
+
+        val pensionable = p.pensionableSalary?.takeIf { it > 0 } ?: ((p.gross ?: 0.0) - (p.travel ?: 0.0) - (p.bonus ?: 0.0))
         p.pensionEmployee?.takeIf { it > 0 }?.let { amount ->
             val v = p.pensionEmployeePct ?: if (pensionable > 0) snap(amount / pensionable * 100, listOf(5.0, 5.5, 6.0, 6.5, 7.0)) else null
             if (v != null && (!job.pensionEnabled || abs(v - job.pensionEmployeePct) > 0.01)) {
@@ -224,6 +249,14 @@ object ImportLogic {
             add("fixedAdvance", R.string.fixed_advance, if (job.fixedAdvance > 0) money(job.fixedAdvance) else "—", money(adv)) { j, s -> j.copy(fixedAdvance = adv) to s }
         } else if (job.fixedAdvance > 0 && adv == 0.0 && p.net != null && prev != null && (prev.advances ?: 0.0) == 0.0) {
             add("fixedAdvance", R.string.fixed_advance, money(job.fixedAdvance), "—") { j, s -> j.copy(fixedAdvance = 0.0) to s }
+        }
+
+        // A recurring bonus: the same amount on two payslips in a row.
+        val bonus = p.bonus ?: 0.0
+        if (bonus > 0 && prev?.bonus != null && abs(prev.bonus - bonus) <= 1 && abs(job.monthlyBonus - bonus) > 1) {
+            add("monthlyBonus", R.string.monthly_bonus, if (job.monthlyBonus > 0) money(job.monthlyBonus) else "—", money(bonus)) { j, s -> j.copy(monthlyBonus = bonus) to s }
+        } else if (job.monthlyBonus > 0 && bonus == 0.0 && p.gross != null && prev != null && (prev.bonus ?: 0.0) == 0.0) {
+            add("monthlyBonus", R.string.monthly_bonus, money(job.monthlyBonus), "—") { j, s -> j.copy(monthlyBonus = 0.0) to s }
         }
         return out
     }

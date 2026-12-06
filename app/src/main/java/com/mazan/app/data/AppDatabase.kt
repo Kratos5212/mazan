@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [JobEntity::class, ShiftEntity::class, PaymentEntity::class, PaymentMarkEntity::class, PayslipEntity::class, AdvanceEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,6 +49,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        /** v4: monthly travel/bonus and meals on jobs; full payslip breakdown (net salary, meals, balances…). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (c in listOf("travelMonthly", "monthlyBonus", "mealPerShift", "mealMonthly"))
+                    db.execSQL("ALTER TABLE `jobs` ADD COLUMN `$c` REAL NOT NULL DEFAULT 0.0")
+                for (c in PAYSLIP_V4_COLUMNS) db.execSQL("ALTER TABLE `payslips` ADD COLUMN `$c` REAL")
+            }
+        }
+
+        val PAYSLIP_V4_COLUMNS = listOf(
+            "netSalary", "meals", "otherDeductions", "bonus", "employerPension", "severance",
+            "pensionableSalary", "vacationBalance", "sickBalance",
+        )
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

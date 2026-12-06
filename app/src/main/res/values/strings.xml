@@ -54,10 +54,14 @@
     <string name="auto_updates">יתעדכן בהגדרות</string>
     <string name="back">חזרה</string>
     <string name="backup">גיבוי</string>
+    <string name="backup_ai_fallback">שולח את הקובץ ל-Gemini לזיהוי משמרות…</string>
     <string name="backup_exported">הגיבוי נשמר</string>
     <string name="backup_failed">הפעולה נכשלה</string>
+    <string name="backup_found_shifts">נמצאו %1$s משמרות בגיבוי</string>
     <string name="backup_imported">הנתונים שוחזרו</string>
     <string name="backup_sub">ייצוא כל הנתונים לקובץ (בלי מפתח ה-API) ושחזור ממנו.</string>
+    <string name="backup_unknown">לא הצלחתי לזהות את מבנה הקובץ %1$s</string>
+    <string name="balances_title">יתרות לפי התלוש</string>
     <string name="base_salary">שכר בסיס</string>
     <string name="below_min_wage">התעריף נמוך משכר המינימום לשעה</string>
     <string name="bills_and_dues">חשבונות ותשלומים</string>
@@ -135,6 +139,7 @@
     <string name="date">תאריך</string>
     <string name="days_before">%d ימים לפני</string>
     <string name="days_hours">%1$d ימים · %2$s שעות</string>
+    <string name="days_n">%1$s ימים</string>
     <string name="deductions">ניכויים</string>
     <string name="default_break">הפסקה קבועה</string>
     <string name="delete">מחיקה</string>
@@ -156,6 +161,7 @@
     <string name="employer">שם המעסיק</string>
     <string name="employer_contrib">הפרשות מעסיק (לא בנטו)</string>
     <string name="employer_contrib_sub">פנסיה %1$s%% + פיצויים %2$s%%</string>
+    <string name="employer_pension">פנסיה – חלק מעסיק</string>
     <string name="end">סיום</string>
     <string name="end_date_optional">תאריך סיום (לא חובה)</string>
     <string name="end_shift">סיום משמרת</string>
@@ -204,8 +210,11 @@
     <string name="hello">שלום 👋</string>
     <string name="hello_name">שלום, %1$s</string>
     <string name="hint_bl">ביטוח לאומי ומס בריאות מחושבים לפי מדרגה מופחתת ומלאה. הבדל גדול יכול לנבוע מעבודה נוספת או מתשלום חד פעמי.</string>
+    <string name="hint_bonus">בתלוש יש בונוס שלא רשום באפליקציה. אפשר להוסיף אותו למשמרת, או כבונוס קבוע בהגדרות העבודה אם הוא חוזר כל חודש.</string>
+    <string name="hint_employer" formatted="false">הפרשות המעסיק לפנסיה ולפיצויים נמוכות מהמינימום לפי חוק (6.5% ו-6%). כדאי לברר עם המעסיק או עם קרן הפנסיה.</string>
     <string name="hint_gross">ברוטו נמוך מהצפוי? בדוק שעות, תעריף, נסיעות ותוספות שבת/חג בתלוש.</string>
     <string name="hint_hours">יש פחות שעות בתלוש ממה שרשמת. בדוק אילו משמרות חסרות והשווה לדוח הנוכחות של המעסיק.</string>
+    <string name="hint_meals">סכום הארוחות בתלוש שונה מההערכה. זה בסדר אם אכלת יותר או פחות החודש. אם זה קבוע, עדכן בהגדרות העבודה.</string>
     <string name="hint_overtime" formatted="false">שעות נוספות: 125% לשעתיים הראשונות ו-150% מעבר להן, וגם על כל שעה מעל 42 בשבוע. בשבת וחג: 150% עד 200%.</string>
     <string name="hint_pension">הפקדה לפנסיה נמוכה מהצפוי. בדוק שההפקדה התחילה (בדרך כלל אחרי 6 חודשים, או מיד אם הייתה לך קרן) ושהאחוז נכון.</string>
     <string name="hint_rate">התעריף בתלוש שונה ממה שהגדרת לעבודה. אם התעריף השתנה, עדכן אותו בהגדרות העבודה.</string>
@@ -227,6 +236,7 @@
     <string name="import_another">ייבוא מסמך נוסף</string>
     <string name="import_backup">שחזור</string>
     <string name="import_body">צלם או בחר תלוש שכר, צילום מסך של סידור עבודה, חשבון או פוליסת ביטוח. מאזן יזהה מה זה ויציע מה להוסיף.</string>
+    <string name="import_files_hint">תלושים, משמרות, חשבונות, פוליסות, או קובץ גיבוי מאפליקציית משמרות (כמו המשמרות שלי). אפשר לבחור כמה קבצים יחד.</string>
     <string name="import_need_key">כדי לקרוא מסמכים צריך מפתח API חינמי של Google Gemini. לוקח דקה.</string>
     <string name="import_need_key_title">חסר מפתח</string>
     <string name="import_tips">טיפ: אפשר גם לשתף תמונה או PDF ישירות מוואטסאפ או מהגלריה אל מאזן.</string>
@@ -304,6 +314,12 @@
     <string name="lp_travel_max">תקרת נסיעות ליום</string>
     <string name="lp_up_to">עד</string>
     <string name="lp_weekly_hours">שעות בשבוע</string>
+    <string name="meal_monthly">ארוחות – סכום חודשי</string>
+    <string name="meal_per_shift">ארוחות – לכל משמרת</string>
+    <string name="meals">ארוחות</string>
+    <string name="meals_estimate">הערכה</string>
+    <string name="meals_hint">מה שמנכים לך על אוכל בעבודה. עד שהתלוש מגיע זו הערכה, ואחר כך נלקח הסכום מהתלוש.</string>
+    <string name="meals_title">ארוחות (ניכוי מהשכר)</string>
     <string name="method_cash">מזומן</string>
     <string name="method_cheque">צ\'קים</string>
     <string name="method_credit_card">כרטיס אשראי</string>
@@ -314,6 +330,8 @@
     <string name="min_before_sunset">דקות לפני השקיעה (כניסה)</string>
     <string name="min_suffix">ד׳</string>
     <string name="min_wage_hint">שכר מינימום: %s לשעה</string>
+    <string name="monthly_bonus">בונוס קבוע כל חודש</string>
+    <string name="monthly_bonus_hint">בונוס או תוספת שמופיעים בתלוש באותו סכום כל חודש.</string>
     <string name="monthly_hint">שכר חודשי קבוע. שעות נוספות ותוספות שבת מחושבות לפי שכר ÷ 182.</string>
     <string name="monthly_salary_gross">שכר חודשי ברוטו</string>
     <string name="more">עוד</string>
@@ -324,6 +342,7 @@
     <string name="net">נטו</string>
     <string name="net_6_months">נטו ב-6 חודשים</string>
     <string name="net_estimate">נטו משוער</string>
+    <string name="net_salary">שכר נטו</string>
     <string name="net_to_pay">נטו לתשלום</string>
     <string name="new_cheques">צ\'קים חדשים</string>
     <string name="new_job">עבודה חדשה</string>
@@ -376,6 +395,7 @@
     <string name="on_payslip">בתלוש</string>
     <string name="on_shift_at">במשמרת · %s</string>
     <string name="open_settings">פתיחת הגדרות</string>
+    <string name="other_deductions">ניכויים אחרים</string>
     <string name="overdue">באיחור</string>
     <string name="overtime">נוספות</string>
     <string name="overtime_pay">שעות נוספות</string>
@@ -405,6 +425,7 @@
     <string name="pension_and_funds">פנסיה וקרנות</string>
     <string name="pension_employee">פנסיה (עובד)</string>
     <string name="pension_hint">חובה אחרי 6 חודשי עבודה (או מיד אם הייתה לך קרן קודמת)</string>
+    <string name="pensionable_salary">שכר לפנסיה</string>
     <string name="per_hour_x">%s לשעה</string>
     <string name="per_month">לחודש</string>
     <string name="per_month_x">%s לחודש</string>
@@ -455,6 +476,7 @@
     <string name="secondary_rate">שיעור מס קבוע</string>
     <string name="see_all">הכל</string>
     <string name="settings">הגדרות</string>
+    <string name="severance">פיצויים</string>
     <string name="shabbat_holidays">שבת וחגים</string>
     <string name="shabbat_intro" formatted="false">קובע מתי חלים תעריפי שבת וחג (150%). החגים מחושבים אוטומטית לפי הלוח העברי.</string>
     <string name="share_target_label">ייבוא למאזן</string>
@@ -462,6 +484,8 @@
     <string name="shifts">משמרות</string>
     <string name="shifts_added">נוספו %d משמרות</string>
     <string name="shifts_found">משמרות (%d)</string>
+    <string name="shifts_overlap_skipped">%1$s משמרות כבר קיימות ודולגו</string>
+    <string name="sick_balance">יתרת מחלה</string>
     <string name="sick_deduction">ניכוי ימי מחלה</string>
     <string name="sick_note" formatted="false">דמי מחלה: יום 1 ללא תשלום, ימים 2-3 50%, מיום 4 100%.</string>
     <string name="since_time">מ־%s</string>
@@ -499,11 +523,14 @@
     <string name="travel">נסיעות</string>
     <string name="travel_cap">תקרה חודשית</string>
     <string name="travel_hint">תקרה לפי צו ההרחבה: %s ליום. ריק = אין החזר נסיעות.</string>
+    <string name="travel_monthly">נסיעות – סכום חודשי קבוע</string>
+    <string name="travel_monthly_hint">אם בתלוש הנסיעות הן סכום קבוע כל חודש (ולא לפי ימים). כשממולא, מחליף את הנסיעות ליום.</string>
     <string name="travel_per_day">נסיעות ליום</string>
     <string name="travel_today">נסעתי היום (החזר נסיעות)</string>
     <string name="upcoming_holidays">החגים הקרובים</string>
     <string name="upcoming_payments">תשלומים קרובים</string>
     <string name="update">עדכון</string>
+    <string name="vacation_balance">יתרת חופשה</string>
     <string name="view_document">צפייה במסמך</string>
     <string name="week_five">5 ימים</string>
     <string name="week_six">6 ימים</string>

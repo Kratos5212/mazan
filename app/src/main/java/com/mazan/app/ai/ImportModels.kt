@@ -48,6 +48,17 @@ data class ParsedPayslip(
     val globalOvertimePay: Double? = null,
     val pensionProvider: String? = null,
     val studyFundProvider: String? = null,
+    val netSalary: Double? = null,
+    val meals: Double? = null,
+    val otherDeductions: Double? = null,
+    val bonus: Double? = null,
+    val employerPension: Double? = null,
+    val severance: Double? = null,
+    val pensionableSalary: Double? = null,
+    val vacationBalance: Double? = null,
+    val sickBalance: Double? = null,
+    /** The travel line is a fixed monthly sum (quantity 1), not per day. */
+    val travelIsMonthly: Boolean? = null,
 ) {
     val hasData: Boolean get() = listOf(gross, net, incomeTax, nationalInsurance, healthTax, pensionEmployee, studyFundEmployee, hoursTotal, hourlyRate, monthlySalary, travel).any { it != null }
 
@@ -62,6 +73,10 @@ data class ParsedPayslip(
         studyFundEmployeePct ?: o.studyFundEmployeePct, jobScopePct ?: o.jobScopePct, startDate ?: o.startDate,
         fixedTaxRatePct ?: o.fixedTaxRatePct, globalOvertimePay ?: o.globalOvertimePay,
         pensionProvider ?: o.pensionProvider, studyFundProvider ?: o.studyFundProvider,
+        netSalary = netSalary ?: o.netSalary, meals = meals ?: o.meals, otherDeductions = otherDeductions ?: o.otherDeductions,
+        bonus = bonus ?: o.bonus, employerPension = employerPension ?: o.employerPension, severance = severance ?: o.severance,
+        pensionableSalary = pensionableSalary ?: o.pensionableSalary, vacationBalance = vacationBalance ?: o.vacationBalance,
+        sickBalance = sickBalance ?: o.sickBalance, travelIsMonthly = travelIsMonthly ?: o.travelIsMonthly,
     )
 }
 
@@ -72,6 +87,8 @@ data class ParsedShift(
     val end: String,
     val breakMinutes: Int? = null,
     val note: String? = null,
+    val tips: Double? = null,
+    val bonus: Double? = null,
 )
 
 @Serializable

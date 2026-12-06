@@ -20,7 +20,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
     @Test
-    fun migrate1to3_keepsData() = runBlocking {
+    fun migrate1to4_keepsData() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
@@ -48,6 +48,9 @@ class MigrationTest {
         assertEquals("Cafe", job.name)
         assertEquals(100.0, job.jobScopePct, 0.0)
         assertEquals(0.0, job.fixedAdvance, 0.0)
+        assertEquals(0.0, job.travelMonthly, 0.0)
+        assertEquals(0.0, job.mealPerShift, 0.0)
+        assertEquals(0.0, job.monthlyBonus, 0.0)
         val pid = db.payments().upsert(PaymentEntity(title = "Rent", amount = 4200.0, startEpochDay = 20500, method = PayMethod.CHEQUE, chequeFirstNumber = "000231", chequeCount = 12, chequeFromEpochDay = 20500))
         val pay = db.payments().get(pid)!!
         assertEquals(PayMethod.CHEQUE, pay.method)
@@ -56,6 +59,13 @@ class MigrationTest {
         val slip = db.payslips().get(1)!!
         assertEquals(5000.0, slip.net!!, 0.0)
         assertNull(slip.advances)
+        assertNull(slip.meals)
+        assertNull(slip.vacationBalance)
+        db.payslips().upsert(slip.copy(meals = 405.0, netSalary = 8019.0, sickBalance = 14.8))
+        val slip2 = db.payslips().get(1)!!
+        assertEquals(405.0, slip2.meals!!, 0.0)
+        assertEquals(8019.0, slip2.netSalary!!, 0.0)
+        assertEquals(14.8, slip2.sickBalance!!, 0.0)
         val old = db.payments().get(1)!!
         assertEquals(PayMethod.OTHER, old.method)
         assertNull(old.chequeCount)

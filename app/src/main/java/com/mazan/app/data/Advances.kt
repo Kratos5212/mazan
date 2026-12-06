@@ -28,3 +28,20 @@ data class JobAdvance(
         }
     }
 }
+
+enum class MealsSource { PAYSLIP, ESTIMATE }
+
+/** Voluntary deductions besides advances (ניכויי רשות): meals and anything else on the payslip. */
+data class VoluntaryInfo(val meals: Double, val mealsSource: MealsSource, val other: Double) {
+    val total get() = meals + other
+
+    companion object {
+        /** Payslip meals win over the estimate from the job settings; null when there's nothing to deduct. */
+        fun of(payslipMeals: Double?, estimate: Double, payslipOther: Double?): VoluntaryInfo? {
+            val meals = payslipMeals ?: estimate
+            val other = payslipOther ?: 0.0
+            if (meals <= 0 && other <= 0) return null
+            return VoluntaryInfo(meals, if (payslipMeals != null) MealsSource.PAYSLIP else MealsSource.ESTIMATE, other)
+        }
+    }
+}

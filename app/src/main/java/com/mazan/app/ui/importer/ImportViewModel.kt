@@ -5,7 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mazan.app.AppContainer
+import com.mazan.app.R
 import com.mazan.app.ai.AiException
+import com.mazan.app.ai.BackupUnknownException
+import com.mazan.app.ai.ShiftBackup
 import com.mazan.app.ai.GeminiClient
 import com.mazan.app.ai.ImportLogic
 import com.mazan.app.ai.ParsedPayslip
@@ -41,7 +44,8 @@ import java.time.YearMonth
 
 sealed interface ImportUi {
     data object Idle : ImportUi
-    data class Working(val index: Int, val total: Int) : ImportUi
+    /** [fallback]: a backup file the app couldn't read is being sent to Gemini. */
+    data class Working(val index: Int, val total: Int, val fallback: Boolean = false) : ImportUi
     data class Error(val error: Throwable) : ImportUi
     /** [failures]: (1-based file number, error) for files that could not be read. */
     data class Review(val result: ImportResult, val failures: List<Pair<Int, Throwable>> = emptyList()) : ImportUi
@@ -53,6 +57,9 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
     val settings = c.repository.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val jobs = c.repository.jobs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val storedPayslips = c.repository.payslips.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Whether the review's shifts / payments were added already (so saving a payslip can leave the review). */
+    val shiftsSaved = MutableStateFlow(false)
+    val paymentsSaved = MutableStateFlow(false)
 
     init {
         val pending = c.pendingImports.value
@@ -61,9 +68,12 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
 
     fun add(uris: List<Uri>) { files.value = (files.value + uris).distinct().take(MAX_FILES); ui.value = ImportUi.Idle }
     fun remove(uri: Uri) { files.value = files.value - uri }
-    fun reset() { files.value = emptyList(); ui.value = ImportUi.Idle }
+    fun reset() { files.value = emptyList(); ui.value = ImportUi.Idle; shiftsSaved.value = false; paymentsSaved.value = false }
 
-    /** One request per file (sequentially, retrying on the free tier's rate limit), then the results are merged. */
+    /**
+     * One request per file (sequentially, retrying on the free tier's rate limit), then the results are merged.
+     * Files that aren't images or PDFs are read as shift-app backups first; only if that fails do they go to Gemini.
+     */
     fun analyze(context: Context) {
         val s = settings.value ?: return
         val list = files.value
@@ -75,11 +85,32 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
             val failures = mutableListOf<Pair<Int, Throwable>>()
             list.forEachIndexed { i, uri ->
                 ui.value = ImportUi.Working(i + 1, list.size)
+                var backupText: String? = null
+                if (!isDocument(context, uri)) {
+                    val name = fileName(context, uri)
+                    val read = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                            ShiftBackup.parse(bytes, name, context.cacheDir) to ShiftBackup.textOf(bytes)
+                        }.getOrNull()
+                    }
+                    val shifts = read?.first
+                    if (shifts != null) {
+                        results += ImportResult("shift_backup", context.getString(R.string.backup_found_shifts, shifts.size.toString()), shifts = shifts)
+                        return@forEachIndexed
+                    }
+                    backupText = read?.second?.take(400_000)
+                    if (backupText == null || s.geminiKey.isBlank()) { failures += (i + 1) to BackupUnknownException(name); return@forEachIndexed }
+                    ui.value = ImportUi.Working(i + 1, list.size, fallback = true)
+                }
                 var attempt = 0
                 while (true) {
                     val res = runCatching {
-                        val att = withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }
-                        c.gemini.analyze(s.geminiKey, s.geminiModel, listOf(att), ctx)
+                        if (backupText != null) c.gemini.analyze(s.geminiKey, s.geminiModel, emptyList(), ctx, backupText)
+                        else {
+                            val att = withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }
+                            c.gemini.analyze(s.geminiKey, s.geminiModel, listOf(att), ctx)
+                        }
                     }
                     val err = res.exceptionOrNull()
                     if (err == null) { results += res.getOrThrow(); break }
@@ -100,6 +131,7 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---------- Payslips: newest-only settings updates ----------
 
+
     /** A payslip in the review, with the job it was assigned to (-1 = new job) and its month. */
     data class SlipPlan(val p: ParsedPayslip, val jobId: Long, val ym: YearMonth, val excluded: Set<String> = emptySet())
 
@@ -110,8 +142,8 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         val key = groupKey(plan, i)
         val job = jobOverride ?: jobs.firstOrNull { it.id == plan.jobId } ?: ImportLogic.newJobFrom(plan.p, "", 0)
         val prevMonth = plan.ym.minusMonths(1)
-        val prev = plans.withIndex().firstOrNull { (k, o) -> k != i && groupKey(o, k) == key && o.ym == prevMonth }?.value?.let { PrevSlip(it.p.advances) }
-            ?: stored.firstOrNull { plan.jobId != -1L && it.jobId == plan.jobId && it.year == prevMonth.year && it.month == prevMonth.monthValue }?.let { PrevSlip(it.advances) }
+        val prev = plans.withIndex().firstOrNull { (k, o) -> k != i && groupKey(o, k) == key && o.ym == prevMonth }?.value?.let { PrevSlip(it.p.advances, it.p.bonus) }
+            ?: stored.firstOrNull { plan.jobId != -1L && it.jobId == plan.jobId && it.year == prevMonth.year && it.month == prevMonth.monthValue }?.let { PrevSlip(it.advances, it.bonus) }
         return ImportLogic.payslipChanges(job, settings, plan.p, newest = isNewest(i, plans, stored), prev = prev)
     }
 
@@ -158,7 +190,10 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
                 nationalInsurance = p.nationalInsurance, healthTax = p.healthTax, pensionEmployee = p.pensionEmployee,
                 studyFund = p.studyFundEmployee, hoursTotal = p.hoursTotal, hours100 = p.hours100, hours125 = p.hours125,
                 hours150 = p.hours150, hours175 = p.hours175, hours200 = p.hours200, travel = p.travel, hourlyRate = p.hourlyRate,
-                advances = p.advances, filePath = path ?: existing?.filePath,
+                advances = p.advances, netSalary = p.netSalary, meals = p.meals, otherDeductions = p.otherDeductions,
+                bonus = p.bonus, employerPension = p.employerPension, severance = p.severance,
+                pensionableSalary = p.pensionableSalary, vacationBalance = p.vacationBalance, sickBalance = p.sickBalance,
+                filePath = path ?: existing?.filePath,
             )
             ids += repo.savePayslip(entity)
         }
@@ -179,10 +214,10 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         }.getOrNull()
     }
 
-    /** Adds the selected shifts, skipping any that already exist (same job and start time). Returns how many were added. */
-    fun saveShifts(jobId: Long, shifts: List<ParsedShift>, done: (Int) -> Unit) = viewModelScope.launch {
-        val entities = shifts.mapNotNull { toShift(jobId, it) }
-        if (entities.isEmpty()) { done(0); return@launch }
+    /** Adds the selected shifts, skipping any that already exist (same job and start time). [done] gets (added, skipped). */
+    fun saveShifts(jobId: Long, shifts: List<ParsedShift>, done: (Int, Int) -> Unit) = viewModelScope.launch {
+        val entities = shifts.mapNotNull { toShift(jobId, it) }.distinctBy { it.startMillis }
+        if (entities.isEmpty()) { shiftsSaved.value = true; done(0, 0); return@launch }
         val min = entities.minOf { it.startMillis }
         val max = entities.maxOf { it.startMillis }
         val existing = withContext(Dispatchers.IO) {
@@ -190,12 +225,14 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         }
         val fresh = entities.filter { it.startMillis !in existing }
         c.repository.addShifts(fresh)
-        done(fresh.size)
+        shiftsSaved.value = true
+        done(fresh.size, entities.size - fresh.size)
     }
 
     fun savePayments(list: List<ParsedPayment>, done: (Int) -> Unit) = viewModelScope.launch {
         val entities = list.map(::toPayment)
         c.repository.addPayments(entities)
+        paymentsSaved.value = true
         done(entities.size)
     }
 
@@ -211,6 +248,8 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
                 endMillis = endDay.atTime(e).atZone(IL_ZONE).toInstant().toEpochMilli(),
                 breakMinutes = p.breakMinutes ?: 0,
                 kind = ShiftKind.WORK,
+                bonus = p.bonus ?: 0.0,
+                tips = p.tips ?: 0.0,
                 note = p.note.orEmpty(),
             )
         }.getOrNull()
@@ -241,6 +280,22 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         }
 
         const val MAX_FILES = 20
+
+        /** Images and PDFs go to Gemini; anything else is treated as a backup file. */
+        fun isDocumentMime(mime: String?, name: String): Boolean {
+            val m = mime?.lowercase().orEmpty()
+            if (m.startsWith("image/") || m == "application/pdf") return true
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return (m.isEmpty() || m == "application/octet-stream") && ext in setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "pdf")
+        }
+
+        fun isDocument(context: Context, uri: Uri) = isDocumentMime(context.contentResolver.getType(uri), fileName(context, uri))
+
+        fun fileName(context: Context, uri: Uri): String = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
 
         /** Payslips of the same existing job, or of the same employer for a new job, belong together. */
         fun groupKey(plan: SlipPlan, i: Int): String =

@@ -91,26 +91,36 @@ class PayslipViewModel(private val c: AppContainer) : ViewModel() {
     }
 }
 
-private enum class PF(val label: Int, val money: Boolean) {
-    GROSS(R.string.gross, true), NET(R.string.net, true), TAX(R.string.income_tax, true),
-    BL(R.string.national_insurance, true), HEALTH(R.string.health_tax, true), PENSION(R.string.pension_employee, true),
-    STUDY(R.string.study_fund_employee, true), TRAVEL(R.string.travel, true), RATE(R.string.hourly_rate, true), ADVANCES(R.string.advances, true),
-    H_TOTAL(R.string.hours_total, false), H100(R.string.hours_100, false), H125(R.string.hours_125, false),
-    H150(R.string.hours_150, false), H175(R.string.hours_175, false), H200(R.string.hours_200, false),
+/** kind: 0 = money, 1 = hours, 2 = days. */
+private enum class PF(val label: Int, val kind: Int) {
+    GROSS(R.string.gross, 0), NET_SALARY(R.string.net_salary, 0), NET(R.string.net_to_pay, 0), TAX(R.string.income_tax, 0),
+    BL(R.string.national_insurance, 0), HEALTH(R.string.health_tax, 0), PENSION(R.string.pension_employee, 0),
+    STUDY(R.string.study_fund_employee, 0), TRAVEL(R.string.travel, 0), RATE(R.string.hourly_rate, 0), BONUS(R.string.bonus, 0),
+    ADVANCES(R.string.advances, 0), MEALS(R.string.meals, 0), OTHER(R.string.other_deductions, 0),
+    EMP_PENSION(R.string.employer_pension, 0), SEVERANCE(R.string.severance, 0), PENSIONABLE(R.string.pensionable_salary, 0),
+    H_TOTAL(R.string.hours_total, 1), H100(R.string.hours_100, 1), H125(R.string.hours_125, 1),
+    H150(R.string.hours_150, 1), H175(R.string.hours_175, 1), H200(R.string.hours_200, 1),
+    VACATION(R.string.vacation_balance, 2), SICK(R.string.sick_balance, 2),
 }
 
 private fun PayslipEntity.get(f: PF): Double? = when (f) {
-    PF.GROSS -> gross; PF.NET -> net; PF.TAX -> incomeTax; PF.BL -> nationalInsurance; PF.HEALTH -> healthTax
-    PF.PENSION -> pensionEmployee; PF.STUDY -> studyFund; PF.TRAVEL -> travel; PF.RATE -> hourlyRate; PF.ADVANCES -> advances
+    PF.GROSS -> gross; PF.NET_SALARY -> netSalary; PF.NET -> net; PF.TAX -> incomeTax; PF.BL -> nationalInsurance; PF.HEALTH -> healthTax
+    PF.PENSION -> pensionEmployee; PF.STUDY -> studyFund; PF.TRAVEL -> travel; PF.RATE -> hourlyRate; PF.BONUS -> bonus
+    PF.ADVANCES -> advances; PF.MEALS -> meals; PF.OTHER -> otherDeductions; PF.EMP_PENSION -> employerPension
+    PF.SEVERANCE -> severance; PF.PENSIONABLE -> pensionableSalary
     PF.H_TOTAL -> hoursTotal; PF.H100 -> hours100; PF.H125 -> hours125; PF.H150 -> hours150; PF.H175 -> hours175; PF.H200 -> hours200
+    PF.VACATION -> vacationBalance; PF.SICK -> sickBalance
 }
 
 private fun PayslipEntity.with(v: Map<PF, String>): PayslipEntity {
     fun d(f: PF) = v[f]?.let(::parseDouble)
     return copy(
-        gross = d(PF.GROSS), net = d(PF.NET), incomeTax = d(PF.TAX), nationalInsurance = d(PF.BL), healthTax = d(PF.HEALTH),
-        pensionEmployee = d(PF.PENSION), studyFund = d(PF.STUDY), travel = d(PF.TRAVEL), hourlyRate = d(PF.RATE), advances = d(PF.ADVANCES),
+        gross = d(PF.GROSS), netSalary = d(PF.NET_SALARY), net = d(PF.NET), incomeTax = d(PF.TAX), nationalInsurance = d(PF.BL),
+        healthTax = d(PF.HEALTH), pensionEmployee = d(PF.PENSION), studyFund = d(PF.STUDY), travel = d(PF.TRAVEL),
+        hourlyRate = d(PF.RATE), bonus = d(PF.BONUS), advances = d(PF.ADVANCES), meals = d(PF.MEALS), otherDeductions = d(PF.OTHER),
+        employerPension = d(PF.EMP_PENSION), severance = d(PF.SEVERANCE), pensionableSalary = d(PF.PENSIONABLE),
         hoursTotal = d(PF.H_TOTAL), hours100 = d(PF.H100), hours125 = d(PF.H125), hours150 = d(PF.H150), hours175 = d(PF.H175), hours200 = d(PF.H200),
+        vacationBalance = d(PF.VACATION), sickBalance = d(PF.SICK),
     )
 }
 
@@ -142,14 +152,14 @@ fun PayslipEditorScreen(id: Long, jobId: Long, month: String, onDone: (Long) -> 
             if (jobs.size > 1) DropdownField(stringResource(R.string.job), jobs, jobs.firstOrNull { it.id == job } ?: jobs.first(), { job = it.id }, { it.name })
             MonthSwitcher(ym, { ym = it })
             SectionHeader(stringResource(R.string.amounts))
-            PF.entries.filter { it.money }.chunked(2).forEach { row ->
+            PF.entries.filter { it.kind == 0 }.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { f -> NumberField(values[f] ?: "", { values[f] = it }, stringResource(f.label), Modifier.weight(1f), prefix = "₪") }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
             SectionHeader(stringResource(R.string.hours))
-            PF.entries.filter { !it.money }.chunked(2).forEach { row ->
+            PF.entries.filter { it.kind != 0 }.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { f -> NumberField(values[f] ?: "", { values[f] = it }, stringResource(f.label), Modifier.weight(1f)) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -181,7 +191,7 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
     val r = report ?: return
     val job: JobEntity? = jobs.firstOrNull { it.id == p.jobId }
     val res = r.results[p.jobId]
-    val items = res?.let { PayslipCheck.compare(it, p.values(), job?.hourlyRate?.takeIf { job.payType == PayType.HOURLY }, r.advancesWithoutPayslip(p.jobId)) }.orEmpty()
+    val items = r.checkPayslip(p)
     val against = items.filter { it.status == CheckStatus.AGAINST_YOU }
 
     Scaffold(
@@ -211,9 +221,15 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
                 }
                 items.forEach { CheckRow(it) }
             }
-            against.forEach { item ->
-                hintFor(item.field)?.let { Banner(stringResource(it), BannerKind.INFO, title = item.field.label()) }
+            if (p.vacationBalance != null || p.sickBalance != null) SectionCard {
+                Text(stringResource(R.string.balances_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                p.vacationBalance?.let { com.mazan.app.ui.components.StatRow(stringResource(R.string.vacation_balance), stringResource(R.string.days_n, formatNumber(it, 2))) }
+                p.sickBalance?.let { com.mazan.app.ui.components.StatRow(stringResource(R.string.sick_balance), stringResource(R.string.days_n, formatNumber(it, 2))) }
             }
+            items.filter { it.status == CheckStatus.AGAINST_YOU || (it.status != CheckStatus.OK && (it.field == CheckField.BONUS || it.field == CheckField.MEALS)) }.mapNotNull { item -> hintFor(item.field)?.let { it to item } }
+                .distinctBy { it.first }.forEach { (hint, item) ->
+                    Banner(stringResource(hint), BannerKind.INFO, title = item.field.label())
+                }
             p.filePath?.let { path ->
                 OutlinedButton(onClick = {
                     val f = File(path)
@@ -267,7 +283,10 @@ private fun hintFor(f: CheckField): Int? = when (f) {
     CheckField.INCOME_TAX -> R.string.hint_tax
     CheckField.NATIONAL_INSURANCE, CheckField.HEALTH_TAX -> R.string.hint_bl
     CheckField.HOURLY_RATE -> R.string.hint_rate
-    CheckField.GROSS, CheckField.NET -> R.string.hint_gross
+    CheckField.GROSS, CheckField.NET, CheckField.NET_SALARY -> R.string.hint_gross
+    CheckField.BONUS -> R.string.hint_bonus
+    CheckField.MEALS -> R.string.hint_meals
+    CheckField.EMPLOYER_PENSION, CheckField.SEVERANCE -> R.string.hint_employer
     else -> null
 }
 

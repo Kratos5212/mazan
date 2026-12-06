@@ -22,11 +22,23 @@ data class PayslipValues(
     val hourlyRate: Double? = null,
     /** Salary advances deducted on the payslip (מפרעות). */
     val advances: Double? = null,
+    /** שכר נטו: after mandatory deductions, before voluntary ones. */
+    val netSalary: Double? = null,
+    val meals: Double? = null,
+    /** Voluntary deductions other than advances and meals. */
+    val otherDeductions: Double? = null,
+    val bonus: Double? = null,
+    val employerPension: Double? = null,
+    val severance: Double? = null,
+    val pensionableSalary: Double? = null,
+    val vacationBalance: Double? = null,
+    val sickBalance: Double? = null,
 )
 
 enum class CheckField(val isMoney: Boolean, val higherIsBetterForYou: Boolean) {
-    GROSS(true, true), NET(true, true), INCOME_TAX(true, false), NATIONAL_INSURANCE(true, false),
-    HEALTH_TAX(true, false), PENSION(true, true), STUDY_FUND(true, true), TRAVEL(true, true),
+    GROSS(true, true), NET_SALARY(true, true), NET(true, true), INCOME_TAX(true, false), NATIONAL_INSURANCE(true, false),
+    HEALTH_TAX(true, false), PENSION(true, true), STUDY_FUND(true, true), EMPLOYER_PENSION(true, true),
+    SEVERANCE(true, true), TRAVEL(true, true), BONUS(true, true), MEALS(true, false),
     HOURLY_RATE(true, true), HOURS_TOTAL(false, true), HOURS_100(false, true), HOURS_125(false, true),
     HOURS_150(false, true), HOURS_175(false, true), HOURS_200(false, true),
 }
@@ -38,19 +50,28 @@ data class CheckItem(val field: CheckField, val expected: Double, val actual: Do
 }
 
 object PayslipCheck {
-    /** [advances]: advances recorded in the app; the payslip's own figure wins. Payslip "net" is net-to-pay, after advances. */
-    fun compare(r: JobMonthResult, p: PayslipValues, rate: Double?, advances: Double = 0.0): List<CheckItem> {
+    /**
+     * [advances]: advances recorded in the app; [meals]: the meal estimate. The payslip's own figures win.
+     * Payslip "net" is net-to-pay, after advances, meals and other voluntary deductions; "netSalary" is before them.
+     */
+    fun compare(r: JobMonthResult, p: PayslipValues, rate: Double?, advances: Double = 0.0, meals: Double = r.meals): List<CheckItem> {
         val adv = p.advances ?: advances
         val pct = r.grid.byPercent().mapValues { it.value / 60.0 }
+        val employer = r.employerPension > 0
         val pairs = listOf(
             CheckField.GROSS to (r.gross to p.gross),
-            CheckField.NET to (r.net - adv to p.net),
+            CheckField.NET_SALARY to (r.net to p.netSalary),
+            CheckField.NET to (r.net - adv - (p.meals ?: meals) - (p.otherDeductions ?: 0.0) to p.net),
             CheckField.INCOME_TAX to (r.incomeTax to p.incomeTax),
             CheckField.NATIONAL_INSURANCE to (r.nationalInsurance to p.nationalInsurance),
             CheckField.HEALTH_TAX to (r.healthTax to p.healthTax),
             CheckField.PENSION to (r.pensionEmployee to p.pensionEmployee),
             CheckField.STUDY_FUND to (r.studyFundEmployee to p.studyFund),
+            CheckField.EMPLOYER_PENSION to (r.employerPension to p.employerPension.takeIf { employer }),
+            CheckField.SEVERANCE to (r.employerSeverance to p.severance.takeIf { employer }),
             CheckField.TRAVEL to (r.travel to p.travel),
+            CheckField.BONUS to (r.bonuses to p.bonus),
+            CheckField.MEALS to (meals to p.meals.takeIf { meals > 0 }),
             CheckField.HOURLY_RATE to ((rate ?: 0.0) to p.hourlyRate),
             CheckField.HOURS_TOTAL to (r.workedMinutes / 60.0 to p.hoursTotal),
             CheckField.HOURS_100 to (pct.getValue(100) to p.hours100),

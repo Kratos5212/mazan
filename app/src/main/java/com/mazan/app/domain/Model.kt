@@ -33,6 +33,11 @@ data class JobRules(
     val secondaryTaxRate: Double,
     /** Job scope (היקף משרה) in percent; part-time monthly salaries have a proportionally higher hourly value. */
     val jobScopePct: Double = 100.0,
+    /** Fixed monthly travel; replaces travel per day when > 0. */
+    val travelMonthly: Double = 0.0,
+    val monthlyBonus: Double = 0.0,
+    val mealPerShift: Double = 0.0,
+    val mealMonthly: Double = 0.0,
 )
 
 data class ShiftInput(

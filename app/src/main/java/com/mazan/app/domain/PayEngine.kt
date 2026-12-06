@@ -78,6 +78,8 @@ data class JobMonthResult(
     val actualOvertimeHours: Double,
     val actualOvertimeValue: Double,
     val belowMinimumWage: Boolean,
+    /** Estimated meal deduction (from the job settings). Not taken off [net]: net is שכר נטו. */
+    val meals: Double = 0.0,
 ) {
     val deductions get() = pensionEmployee + studyFundEmployee + incomeTax + nationalInsurance + healthTax
 }
@@ -302,15 +304,19 @@ object PayEngine {
             PayType.GLOBAL -> { regularPay = job.monthlySalary; overtimePay = job.globalOvertimePay }
         }
 
-        val bonuses = inMonth.sumOf { inputById[it.shiftId]?.bonus ?: 0.0 }
+        val workDays = inMonth.filter { it.kind == ShiftKind.WORK }.map { it.workday }.distinct().size
+        // Monthly amounts apply when there was work this month (salaried jobs: always).
+        val active = workDays > 0 || job.payType != PayType.HOURLY
+        val bonuses = inMonth.sumOf { inputById[it.shiftId]?.bonus ?: 0.0 } + if (active) job.monthlyBonus else 0.0
         val tips = inMonth.sumOf { inputById[it.shiftId]?.tips ?: 0.0 }
         val travelDays = inMonth.filter { it.kind == ShiftKind.WORK && inputById[it.shiftId]?.travel != false }
             .map { it.workday }.distinct().size
         val travelPerDay = job.travelPerDay
         var travel = travelDays * travelPerDay
         if (job.travelMonthlyCap > 0) travel = min(travel, job.travelMonthlyCap)
+        if (job.travelMonthly > 0 && active) travel = job.travelMonthly
+        val meals = if (active) job.mealMonthly + job.mealPerShift * workDays else 0.0
 
-        val workDays = inMonth.filter { it.kind == ShiftKind.WORK }.map { it.workday }.distinct().size
         val gross = regularPay + restPremium + overtimePay + nightPay + leavePay - sickDeduction + bonuses + travel
 
         // Pension is calculated on regular wages (not overtime/travel), per standard practice.
@@ -342,7 +348,7 @@ object PayEngine {
             employerPension = if (job.pensionEnabled) pensionable * law.employerPensionPct / 100 else 0.0,
             employerSeverance = if (job.pensionEnabled) pensionable * law.employerSeverancePct / 100 else 0.0,
             hourlyValue = hv, actualOvertimeHours = actualOtHours, actualOvertimeValue = otValue,
-            belowMinimumWage = belowMin,
+            belowMinimumWage = belowMin, meals = meals,
         )
     }
 

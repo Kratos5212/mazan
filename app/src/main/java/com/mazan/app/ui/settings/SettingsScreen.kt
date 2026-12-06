@@ -95,7 +95,7 @@ class SettingsViewModel(val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun aiErrorText(e: Throwable): String = when ((e as? AiException)?.kind) {
+fun aiErrorText(e: Throwable): String = if (e is com.mazan.app.ai.BackupUnknownException) stringResource(R.string.backup_unknown, e.fileName) else when ((e as? AiException)?.kind) {
     AiException.Kind.NO_KEY -> stringResource(R.string.ai_err_no_key)
     AiException.Kind.BAD_KEY -> stringResource(R.string.ai_err_bad_key)
     AiException.Kind.QUOTA -> stringResource(R.string.ai_err_quota)

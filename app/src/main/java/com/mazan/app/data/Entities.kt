@@ -49,6 +49,13 @@ data class JobEntity(
     val jobScopePct: Double = 100.0,
     /** Advance received every month (0 = none). Used only when the month has no payslip and no recorded advance. */
     val fixedAdvance: Double = 0.0,
+    /** Travel as a fixed monthly sum (replaces travel per day when > 0). */
+    val travelMonthly: Double = 0.0,
+    /** Bonus paid every month with the same amount (part of gross, not pensionable). */
+    val monthlyBonus: Double = 0.0,
+    /** Meals deducted from pay (estimate until the payslip arrives). */
+    val mealPerShift: Double = 0.0,
+    val mealMonthly: Double = 0.0,
     val archived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 ) {
@@ -62,6 +69,8 @@ data class JobEntity(
         studyFundEmployeePct = studyFundEmployeePct, taxMode = taxMode,
         secondaryTaxRate = secondaryTaxRatePct / 100.0,
         jobScopePct = jobScopePct,
+        travelMonthly = travelMonthly, monthlyBonus = monthlyBonus,
+        mealPerShift = mealPerShift, mealMonthly = mealMonthly,
     )
 
     val startDate: LocalDate get() = LocalDate.ofEpochDay(startEpochDay)
@@ -182,6 +191,15 @@ data class PayslipEntity(
     val travel: Double? = null,
     val hourlyRate: Double? = null,
     val advances: Double? = null,
+    val netSalary: Double? = null,
+    val meals: Double? = null,
+    val otherDeductions: Double? = null,
+    val bonus: Double? = null,
+    val employerPension: Double? = null,
+    val severance: Double? = null,
+    val pensionableSalary: Double? = null,
+    val vacationBalance: Double? = null,
+    val sickBalance: Double? = null,
     val filePath: String? = null,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
@@ -189,6 +207,7 @@ data class PayslipEntity(
     fun values() = PayslipValues(
         gross, net, incomeTax, nationalInsurance, healthTax, pensionEmployee, studyFund, hoursTotal,
         hours100, hours125, hours150, hours175, hours200, travel, hourlyRate, advances,
+        netSalary, meals, otherDeductions, bonus, employerPension, severance, pensionableSalary, vacationBalance, sickBalance,
     )
 }
 

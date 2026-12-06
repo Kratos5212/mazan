@@ -250,8 +250,10 @@ private fun MonthCard(s: HomeState, onClick: () -> Unit) {
             MiniStat(stringResource(R.string.overtime), formatHm(s.report.results.values.sumOf { it.grid.overtime }), Modifier.weight(1f))
         }
         if (c.tips > 0) StatRow(stringResource(R.string.tips), formatMoney(c.tips))
-        if (s.report.advancesTotal > 0) {
-            StatRow(stringResource(R.string.advances), formatMoney(-(s.report.advancesTotal)))
+        if (s.report.advancesTotal + s.report.voluntaryTotal > 0) {
+            if (s.report.advancesTotal > 0) StatRow(stringResource(R.string.advances), formatMoney(-(s.report.advancesTotal)))
+            if (s.report.mealsTotal > 0) StatRow(stringResource(R.string.meals), formatMoney(-(s.report.mealsTotal)))
+            if (s.report.otherDeductionsTotal > 0) StatRow(stringResource(R.string.other_deductions), formatMoney(-(s.report.otherDeductionsTotal)))
             StatRow(stringResource(R.string.net_to_pay), formatMoney(s.report.netToPay), strong = true)
         }
     }

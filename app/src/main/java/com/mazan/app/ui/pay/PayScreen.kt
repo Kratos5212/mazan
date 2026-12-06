@@ -86,6 +86,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import com.mazan.app.data.AdvanceEntity
 import com.mazan.app.data.AdvanceSource
+import com.mazan.app.data.MealsSource
 import com.mazan.app.ui.components.ConfirmDialog
 import com.mazan.app.ui.components.DateField
 import com.mazan.app.ui.components.NumberField
@@ -187,8 +188,10 @@ private fun TotalsCard(r: MonthReport) {
         StatRow(stringResource(R.string.gross), formatMoney(c.gross))
         StatRow(stringResource(R.string.deductions), formatMoney(-(deductions)))
         if (c.tips > 0) StatRow(stringResource(R.string.tips_cash), formatMoney(c.tips))
-        if (r.advancesTotal > 0) {
-            StatRow(stringResource(R.string.advances), formatMoney(-(r.advancesTotal)))
+        if (r.advancesTotal > 0) StatRow(stringResource(R.string.advances), formatMoney(-(r.advancesTotal)))
+        if (r.mealsTotal > 0) StatRow(stringResource(R.string.meals), formatMoney(-(r.mealsTotal)))
+        if (r.otherDeductionsTotal > 0) StatRow(stringResource(R.string.other_deductions), formatMoney(-(r.otherDeductionsTotal)))
+        if (r.advancesTotal + r.voluntaryTotal > 0) {
             StatRow(stringResource(R.string.net_to_pay), formatMoney(r.netToPay), strong = true, valueColor = MaterialTheme.colorScheme.primary)
         }
     }
@@ -226,7 +229,10 @@ private fun JobBreakdown(job: JobEntity, res: JobMonthResult, r: MonthReport, st
         if (res.nightPay > 0) StatRow(stringResource(R.string.night_bonus), formatMoney(res.nightPay))
         if (res.leavePay > 0) StatRow(stringResource(R.string.paid_leave), formatMoney(res.leavePay))
         if (res.sickDeduction > 0) StatRow(stringResource(R.string.sick_deduction), formatMoney(-(res.sickDeduction)))
-        if (res.bonuses > 0) StatRow(stringResource(R.string.bonuses), formatMoney(res.bonuses))
+        if (res.bonuses > 0) StatRow(
+            stringResource(R.string.bonuses) + if (job.id in r.payslipBonus) " · " + stringResource(R.string.adv_from_payslip) else "",
+            formatMoney(res.bonuses),
+        )
         if (res.travel > 0) StatRow(stringResource(R.string.travel), formatMoney(res.travel))
         StatRow(stringResource(R.string.gross), formatMoney(res.gross), strong = true)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -236,7 +242,7 @@ private fun JobBreakdown(job: JobEntity, res: JobMonthResult, r: MonthReport, st
         StatRow(stringResource(R.string.health_tax), formatMoney(-(res.healthTax)))
         if (res.pensionEmployee > 0) StatRow(stringResource(R.string.pension_employee), formatMoney(-(res.pensionEmployee)))
         if (res.studyFundEmployee > 0) StatRow(stringResource(R.string.study_fund_employee), formatMoney(-(res.studyFundEmployee)))
-        StatRow(stringResource(R.string.net), formatMoney(res.net), strong = true, valueColor = MaterialTheme.colorScheme.primary)
+        StatRow(stringResource(R.string.net_salary), formatMoney(res.net), strong = true, valueColor = MaterialTheme.colorScheme.primary)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         val info = r.advanceOf(job.id)
         val sourceLabel = when (info.source) {
@@ -261,8 +267,15 @@ private fun JobBreakdown(job: JobEntity, res: JobMonthResult, r: MonthReport, st
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (info.amount > 0) {
-            StatRow(stringResource(R.string.net_to_pay), formatMoney(res.net - info.amount), strong = true)
+        val vol = r.voluntaryOf(job.id)
+        if (vol != null && vol.meals > 0) {
+            val src = " · " + stringResource(if (vol.mealsSource == MealsSource.PAYSLIP) R.string.adv_from_payslip else R.string.meals_estimate)
+            StatRow(stringResource(R.string.meals) + src, formatMoney(-(vol.meals)))
+        }
+        if (vol != null && vol.other > 0) StatRow(stringResource(R.string.other_deductions), formatMoney(-(vol.other)))
+        val voluntary = vol?.total ?: 0.0
+        if (info.amount + voluntary > 0) {
+            StatRow(stringResource(R.string.net_to_pay), formatMoney(res.net - info.amount - voluntary), strong = true)
         }
         TextButton(onClick = { onAdvance(null) }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.add_advance)) }
         if (res.employerPension > 0) {
@@ -318,7 +331,7 @@ private fun PayslipsSection(r: MonthReport, slips: List<PayslipEntity>, onAdd: (
         slips.forEach { p ->
             val res = r.results[p.jobId]
             val job = r.jobById[p.jobId]
-            val issues = res?.let { PayslipCheck.compare(it, p.values(), job?.hourlyRate?.takeIf { job.payType == PayType.HOURLY }, r.advancesWithoutPayslip(p.jobId)).count { c -> c.status == CheckStatus.AGAINST_YOU } } ?: 0
+            val issues = r.checkPayslip(p).count { c -> c.status == CheckStatus.AGAINST_YOU }
             SectionCard(onClick = { onOpen(p) }, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentPadding = PaddingValues(12.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(

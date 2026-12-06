@@ -81,6 +81,10 @@ class JobFormState(private val base: JobEntity) {
     var globalPay by mutableStateOf(base.globalOvertimePay.cleanString())
     var jobScope by mutableStateOf(base.jobScopePct.cleanString())
     var fixedAdvance by mutableStateOf(base.fixedAdvance.cleanString())
+    var monthlyBonus by mutableStateOf(base.monthlyBonus.cleanString())
+    var travelMonthly by mutableStateOf(base.travelMonthly.cleanString())
+    var mealPerShift by mutableStateOf(base.mealPerShift.cleanString())
+    var mealMonthly by mutableStateOf(base.mealMonthly.cleanString())
     var workWeek by mutableStateOf(base.workWeek)
     var customDaily by mutableStateOf(base.customDailyHours?.cleanString() ?: "")
     var weeklyOt by mutableStateOf(base.weeklyOvertime)
@@ -115,6 +119,10 @@ class JobFormState(private val base: JobEntity) {
         weeklyOvertime = weeklyOt, restDayPay = restPay, nightBonusPct = parseDouble(nightBonus) ?: 0.0,
         defaultBreakMinutes = defaultBreak.toIntOrNull() ?: 0,
         fixedAdvance = parseDouble(fixedAdvance)?.coerceAtLeast(0.0) ?: 0.0,
+        monthlyBonus = parseDouble(monthlyBonus)?.coerceAtLeast(0.0) ?: 0.0,
+        travelMonthly = parseDouble(travelMonthly)?.coerceAtLeast(0.0) ?: 0.0,
+        mealPerShift = parseDouble(mealPerShift)?.coerceAtLeast(0.0) ?: 0.0,
+        mealMonthly = parseDouble(mealMonthly)?.coerceAtLeast(0.0) ?: 0.0,
         jobScopePct = parseDouble(jobScope)?.takeIf { it > 0 }?.coerceAtMost(100.0) ?: 100.0,
         travelPerDay = parseDouble(travelPerDay) ?: 0.0, travelMonthlyCap = parseDouble(travelCap) ?: 0.0,
         startEpochDay = startDate.toEpochDay(), pensionEnabled = pension,
@@ -167,6 +175,8 @@ fun JobForm(f: JobFormState, law: LawParams, compact: Boolean = false) {
 
         if (!compact) NumberField(f.fixedAdvance, { f.fixedAdvance = it }, stringResource(R.string.fixed_advance), prefix = "₪",
             supporting = stringResource(R.string.fixed_advance_hint))
+        if (!compact) NumberField(f.monthlyBonus, { f.monthlyBonus = it }, stringResource(R.string.monthly_bonus), prefix = "₪",
+            supporting = stringResource(R.string.monthly_bonus_hint))
 
         SectionHeader(stringResource(R.string.hours_and_overtime))
         Segmented(WorkWeek.entries.map { it to it.label() }, f.workWeek, { f.workWeek = it })
@@ -188,6 +198,17 @@ fun JobForm(f: JobFormState, law: LawParams, compact: Boolean = false) {
             NumberField(f.travelCap, { f.travelCap = it }, stringResource(R.string.travel_cap), Modifier.weight(1f), prefix = "₪")
         }
         Text(stringResource(R.string.travel_hint, formatMoney(law.travelDailyMax, true)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!compact) NumberField(f.travelMonthly, { f.travelMonthly = it }, stringResource(R.string.travel_monthly), prefix = "₪",
+            supporting = stringResource(R.string.travel_monthly_hint))
+
+        if (!compact) {
+            SectionHeader(stringResource(R.string.meals_title))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NumberField(f.mealPerShift, { f.mealPerShift = it }, stringResource(R.string.meal_per_shift), Modifier.weight(1f), prefix = "₪")
+                NumberField(f.mealMonthly, { f.mealMonthly = it }, stringResource(R.string.meal_monthly), Modifier.weight(1f), prefix = "₪")
+            }
+            Text(stringResource(R.string.meals_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         SectionHeader(stringResource(R.string.pension_and_funds))
         SwitchRow(stringResource(R.string.pension), f.pension, { f.pension = it }, subtitle = stringResource(R.string.pension_hint))

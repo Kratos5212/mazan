@@ -132,7 +132,7 @@ fun ImportScreen(nav: NavController) {
                 is ImportUi.Review -> ReviewContent(u, jobs, vm, nav, snack)
                 else -> {
                     if (files.isEmpty()) {
-                        EmptyState(Icons.Default.Description, stringResource(R.string.import_title), stringResource(R.string.import_body))
+                        EmptyState(Icons.Default.Description, stringResource(R.string.import_title), stringResource(R.string.import_files_hint))
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             files.forEach { Thumb(it) { vm.remove(it) } }
@@ -148,7 +148,7 @@ fun ImportScreen(nav: NavController) {
                             cameraUri = uri
                             camera.launch(uri)
                         }) { Icon(Icons.Default.CameraAlt, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.camera)) }
-                        OutlinedButton(onClick = { docs.launch(arrayOf("image/*", "application/pdf")) }) {
+                        OutlinedButton(onClick = { docs.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.files))
                         }
                     }
@@ -157,12 +157,17 @@ fun ImportScreen(nav: NavController) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(12.dp))
-                            Text(if (u.total > 1) stringResource(R.string.analyzing_n, u.index.toString(), u.total.toString()) else stringResource(R.string.analyzing))
+                            Text(
+                                if (u.fallback) stringResource(R.string.backup_ai_fallback)
+                                else if (u.total > 1) stringResource(R.string.analyzing_n, u.index.toString(), u.total.toString()) else stringResource(R.string.analyzing),
+                            )
                         }
                     } else {
+                        // Backups are read on the phone: no key needed when no file is an image or PDF.
+                        val needsKey = remember(files) { files.any { ImportViewModel.isDocument(context, it) } }
                         Button(
                             onClick = { vm.analyze(context) },
-                            enabled = files.isNotEmpty() && st.geminiKey.isNotBlank(),
+                            enabled = files.isNotEmpty() && (st.geminiKey.isNotBlank() || !needsKey),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.analyze)) }
                     }
@@ -201,7 +206,7 @@ private fun ReviewContent(u: ImportUi.Review, jobs: List<JobEntity>, vm: ImportV
     val slips = r.allPayslips
     val nothing = slips.isEmpty() && r.shifts.isEmpty() && r.payments.isEmpty()
     if (nothing) Banner(stringResource(R.string.found_nothing), BannerKind.INFO)
-    if (slips.isNotEmpty()) PayslipsReview(slips, jobs, vm, nav)
+    if (slips.isNotEmpty()) PayslipsReview(slips, r, jobs, vm, nav)
     if (r.shifts.isNotEmpty()) ShiftsReview(r, jobs, vm, snack)
     if (r.payments.isNotEmpty()) PaymentsReview(r, vm, snack)
     TextButton(onClick = { vm.reset() }) { Text(stringResource(R.string.import_another)) }
@@ -213,7 +218,7 @@ private fun JobPicker(jobs: List<JobEntity>, selected: Long, onSelect: (Long) ->
 }
 
 @Composable
-private fun PayslipsReview(slips: List<ParsedPayslip>, jobs: List<JobEntity>, vm: ImportViewModel, nav: NavController) {
+private fun PayslipsReview(slips: List<ParsedPayslip>, r: ImportResult, jobs: List<JobEntity>, vm: ImportViewModel, nav: NavController) {
     val context = LocalContext.current
     val settings = vm.settings.collectAsStateWithLifecycle().value ?: return
     val stored by vm.storedPayslips.collectAsStateWithLifecycle()
@@ -225,6 +230,7 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, jobs: List<JobEntity>, vm
         }.toTypedArray())
     }
     var saving by remember { mutableStateOf(false) }
+    var slipsSaved by remember { mutableStateOf(false) }
     val newJobLabel = stringResource(R.string.new_job_from_payslip)
     val defaultName = stringResource(R.string.job)
     val savedMsg = stringResource(R.string.payslips_saved, plans.size.toString())
@@ -242,6 +248,7 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, jobs: List<JobEntity>, vm
             p.gross?.let { StatRow(stringResource(R.string.gross), formatMoney(it, true)) }
             p.net?.let { StatRow(stringResource(R.string.net_to_pay), formatMoney(it, true), strong = true) }
             p.advances?.takeIf { it > 0 }?.let { StatRow(stringResource(R.string.advances), formatMoney(it, true)) }
+            p.meals?.takeIf { it > 0 }?.let { StatRow(stringResource(R.string.meals), formatMoney(it, true)) }
             p.incomeTax?.let { StatRow(stringResource(R.string.income_tax), formatMoney(it, true)) }
             p.nationalInsurance?.let { StatRow(stringResource(R.string.national_insurance), formatMoney(it, true)) }
             p.pensionEmployee?.let { StatRow(stringResource(R.string.pension_employee), formatMoney(it, true)) }
@@ -276,7 +283,13 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, jobs: List<JobEntity>, vm
         onClick = {
             saving = true
             vm.saveAll(context, plans.toList(), defaultName) { ids, applied ->
-                if (ids.size == 1) {
+                // Shifts or payments from the same files still waiting in the review: stay here.
+                val pending = (r.shifts.isNotEmpty() && !vm.shiftsSaved.value) || (r.payments.isNotEmpty() && !vm.paymentsSaved.value)
+                if (pending) {
+                    slipsSaved = true
+                    val msg = savedMsg + if (applied > 0) " · " + context.getString(R.string.auto_updated, applied.toString()) else ""
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                } else if (ids.size == 1) {
                     nav.popBackStack(); nav.navigate(Routes.payslipCheck(ids.first()))
                 } else {
                     val msg = savedMsg + if (applied > 0) " · " + context.getString(R.string.auto_updated, applied.toString()) else ""
@@ -286,7 +299,12 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, jobs: List<JobEntity>, vm
             }
         },
         enabled = !saving, modifier = Modifier.fillMaxWidth(),
-    ) { Text(if (plans.size == 1) stringResource(R.string.save_and_check) else stringResource(R.string.save_all_payslips, plans.size.toString())) }
+    ) {
+        Text(
+            if (slipsSaved) stringResource(R.string.saved)
+            else if (plans.size == 1) stringResource(R.string.save_and_check) else stringResource(R.string.save_all_payslips, plans.size.toString()),
+        )
+    }
 }
 
 @Composable
@@ -296,11 +314,12 @@ private fun ShiftsReview(r: ImportResult, jobs: List<JobEntity>, vm: ImportViewM
     var jobId by remember { mutableStateOf(active.firstOrNull()?.id ?: 0L) }
     val checked = remember { mutableStateListOf(*Array(r.shifts.size) { true }) }
     var saved by remember { mutableStateOf(false) }
-    val addedMsg = stringResource(R.string.shifts_added)
+    val context = LocalContext.current
     SectionCard(title = stringResource(R.string.shifts_found, r.shifts.size)) {
         if (jobs.isEmpty()) { Banner(stringResource(R.string.need_job_first), BannerKind.WARNING); return@SectionCard }
         JobPicker(active, jobId) { jobId = it }
-        r.shifts.forEachIndexed { i, s ->
+        // Big backups can hold hundreds of shifts: list the first ones; the rest are added too while checked.
+        r.shifts.take(SHIFTS_SHOWN).forEachIndexed { i, s ->
             val d = runCatching { LocalDate.parse(s.date) }.getOrNull()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = checked[i], onCheckedChange = { checked[i] = it }, enabled = !saved)
@@ -311,17 +330,22 @@ private fun ShiftsReview(r: ImportResult, jobs: List<JobEntity>, vm: ImportViewM
                 }
             }
         }
+        if (r.shifts.size > SHIFTS_SHOWN) Text("+${r.shifts.size - SHIFTS_SHOWN}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
         FilledTonalButton(
             onClick = {
-                vm.saveShifts(jobId, r.shifts.filterIndexed { i, _ -> checked[i] }) { n ->
+                vm.saveShifts(jobId, r.shifts.filterIndexed { i, _ -> checked[i] }) { n, skipped ->
                     saved = true
-                    scope.launch { snack.showSnackbar(addedMsg.format(n)) }
+                    val msg = context.getString(R.string.shifts_added, n) +
+                        if (skipped > 0) " · " + context.getString(R.string.shifts_overlap_skipped, skipped.toString()) else ""
+                    scope.launch { snack.showSnackbar(msg) }
                 }
             },
             enabled = !saved && checked.any { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         ) { Text(if (saved) stringResource(R.string.saved) else stringResource(R.string.add_selected_shifts, checked.count { it })) }
     }
 }
+
+private const val SHIFTS_SHOWN = 150
 
 @Composable
 private fun PaymentsReview(r: ImportResult, vm: ImportViewModel, snack: SnackbarHostState) {

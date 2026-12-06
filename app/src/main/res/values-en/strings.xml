@@ -54,10 +54,14 @@
     <string name="auto_updates">Will update settings</string>
     <string name="back">Back</string>
     <string name="backup">Backup</string>
+    <string name="backup_ai_fallback">Sending the file to Gemini to find shifts…</string>
     <string name="backup_exported">Backup saved</string>
     <string name="backup_failed">That didn\'t work</string>
+    <string name="backup_found_shifts">Found %1$s shifts in the backup</string>
     <string name="backup_imported">Data restored</string>
     <string name="backup_sub">Export all data to a file (without your API key) and restore from it.</string>
+    <string name="backup_unknown">Couldn\'t recognize the format of %1$s</string>
+    <string name="balances_title">Balances on the payslip</string>
     <string name="base_salary">Base salary</string>
     <string name="below_min_wage">This rate is below the hourly minimum wage</string>
     <string name="bills_and_dues">Bills &amp; dues</string>
@@ -135,6 +139,7 @@
     <string name="date">Date</string>
     <string name="days_before">%d days before</string>
     <string name="days_hours">%1$d days · %2$s hours</string>
+    <string name="days_n">%1$s days</string>
     <string name="deductions">Deductions</string>
     <string name="default_break">Default break</string>
     <string name="delete">Delete</string>
@@ -156,6 +161,7 @@
     <string name="employer">Employer</string>
     <string name="employer_contrib">Employer contributions (not in net)</string>
     <string name="employer_contrib_sub">Pension %1$s%% + severance %2$s%%</string>
+    <string name="employer_pension">Pension – employer share</string>
     <string name="end">End</string>
     <string name="end_date_optional">End date (optional)</string>
     <string name="end_shift">End shift</string>
@@ -204,8 +210,11 @@
     <string name="hello">Hello 👋</string>
     <string name="hello_name">Hi, %1$s</string>
     <string name="hint_bl">National Insurance and health tax use a reduced and a full rate. A big difference can come from another job or a one-time payment.</string>
+    <string name="hint_bonus">The payslip has a bonus that isn\'t recorded in the app. Add it to a shift, or as a fixed monthly bonus in the job settings if it repeats every month.</string>
+    <string name="hint_employer" formatted="false">Employer pension and severance deposits are below the legal minimum (6.5% and 6%). Check with your employer or pension fund.</string>
     <string name="hint_gross">Gross lower than expected? Check hours, rate, travel and Shabbat/holiday premiums on the payslip.</string>
     <string name="hint_hours">The payslip has fewer hours than you logged. Check which shifts are missing and compare with your employer\'s attendance report.</string>
+    <string name="hint_meals">The meals on the payslip differ from the estimate. That\'s fine if you ate more or less this month. If it\'s fixed, update the job settings.</string>
     <string name="hint_overtime" formatted="false">Overtime: 125% for the first 2 hours, 150% beyond, and for every hour over 42 a week. On Shabbat/holidays: 150% to 200%.</string>
     <string name="hint_pension">Pension deposit is lower than expected. Check it has started (usually after 6 months, or right away if you had a fund) and the percentage is right.</string>
     <string name="hint_rate">The payslip rate differs from your job setting. If your rate changed, update it in the job settings.</string>
@@ -227,6 +236,7 @@
     <string name="import_another">Import another document</string>
     <string name="import_backup">Restore</string>
     <string name="import_body">Snap or pick a payslip, a screenshot of your work schedule, a bill or an insurance policy. Mazan figures out what it is and suggests what to add.</string>
+    <string name="import_files_hint">Payslips, schedules, bills, policies, or a backup file from a shift app (like My Shifts). You can pick several files at once.</string>
     <string name="import_need_key">Reading documents needs a free Google Gemini API key. It takes a minute.</string>
     <string name="import_need_key_title">API key missing</string>
     <string name="import_tips">Tip: you can also share an image or PDF straight from WhatsApp or your gallery to Mazan.</string>
@@ -304,6 +314,12 @@
     <string name="lp_travel_max">Daily travel cap</string>
     <string name="lp_up_to">Up to</string>
     <string name="lp_weekly_hours">Hours per week</string>
+    <string name="meal_monthly">Meals – monthly amount</string>
+    <string name="meal_per_shift">Meals – per shift</string>
+    <string name="meals">Meals</string>
+    <string name="meals_estimate">estimate</string>
+    <string name="meals_hint">What your employer deducts for food at work. Until the payslip arrives this is an estimate; then the payslip amount is used.</string>
+    <string name="meals_title">Meals (deducted from pay)</string>
     <string name="method_cash">Cash</string>
     <string name="method_cheque">Cheques</string>
     <string name="method_credit_card">Credit card</string>
@@ -314,6 +330,8 @@
     <string name="min_before_sunset">Minutes before sunset (start)</string>
     <string name="min_suffix">min</string>
     <string name="min_wage_hint">Minimum wage: %s/hour</string>
+    <string name="monthly_bonus">Fixed monthly bonus</string>
+    <string name="monthly_bonus_hint">A bonus or allowance that appears on the payslip with the same amount every month.</string>
     <string name="monthly_hint">Fixed monthly salary. Overtime and Shabbat premiums use salary ÷ 182.</string>
     <string name="monthly_salary_gross">Gross monthly salary</string>
     <string name="more">More</string>
@@ -324,6 +342,7 @@
     <string name="net">Net</string>
     <string name="net_6_months">Net, last 6 months</string>
     <string name="net_estimate">Estimated net</string>
+    <string name="net_salary">Net salary</string>
     <string name="net_to_pay">Net to pay</string>
     <string name="new_cheques">New cheques</string>
     <string name="new_job">New job</string>
@@ -376,6 +395,7 @@
     <string name="on_payslip">Payslip</string>
     <string name="on_shift_at">On shift · %s</string>
     <string name="open_settings">Open settings</string>
+    <string name="other_deductions">Other deductions</string>
     <string name="overdue">Overdue</string>
     <string name="overtime">Overtime</string>
     <string name="overtime_pay">Overtime</string>
@@ -405,6 +425,7 @@
     <string name="pension_and_funds">Pension &amp; funds</string>
     <string name="pension_employee">Pension (employee)</string>
     <string name="pension_hint">Mandatory after 6 months (or right away if you had a fund)</string>
+    <string name="pensionable_salary">Pensionable salary</string>
     <string name="per_hour_x">%s/hour</string>
     <string name="per_month">Per month</string>
     <string name="per_month_x">%s/month</string>
@@ -455,6 +476,7 @@
     <string name="secondary_rate">Fixed tax rate</string>
     <string name="see_all">See all</string>
     <string name="settings">Settings</string>
+    <string name="severance">Severance</string>
     <string name="shabbat_holidays">Shabbat &amp; holidays</string>
     <string name="shabbat_intro" formatted="false">Sets when Shabbat/holiday rates (150%) apply. Holidays are computed automatically from the Hebrew calendar.</string>
     <string name="share_target_label">Import to Mazan</string>
@@ -462,6 +484,8 @@
     <string name="shifts">Shifts</string>
     <string name="shifts_added">Added %d shifts</string>
     <string name="shifts_found">Shifts (%d)</string>
+    <string name="shifts_overlap_skipped">%1$s shifts already exist and were skipped</string>
+    <string name="sick_balance">Sick days balance</string>
     <string name="sick_deduction">Sick day deduction</string>
     <string name="sick_note" formatted="false">Sick pay: day 1 unpaid, days 2-3 at 50%, from day 4 at 100%.</string>
     <string name="since_time">Since %s</string>
@@ -499,11 +523,14 @@
     <string name="travel">Travel</string>
     <string name="travel_cap">Monthly cap</string>
     <string name="travel_hint">Cap under the extension order: %s per day. Empty = no travel refund.</string>
+    <string name="travel_monthly">Travel – fixed monthly amount</string>
+    <string name="travel_monthly_hint">If your payslip shows travel as the same sum every month (not per day). When set, it replaces travel per day.</string>
     <string name="travel_per_day">Travel per day</string>
     <string name="travel_today">Travelled today (travel refund)</string>
     <string name="upcoming_holidays">Upcoming holidays</string>
     <string name="upcoming_payments">Upcoming payments</string>
     <string name="update">Update</string>
+    <string name="vacation_balance">Vacation balance</string>
     <string name="view_document">View document</string>
     <string name="week_five">5 days</string>
     <string name="week_six">6 days</string>
