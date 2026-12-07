@@ -204,7 +204,9 @@ async function generate(key: string, model: string, parts: unknown[]): Promise<I
   try {
     root = await call(`${BASE}/models/${m}:generateContent`, key.trim(), body(noThink().includes(m)))
   } catch (e) {
-    if (!(e instanceof AiError && e.status === 400 && /thinking/i.test(e.message)) || noThink().includes(m)) throw e
+    // Any 400 (rejected before any work, so free) may be the thinking setting: some models answer only
+    // "Request contains an invalid argument". Ask once more without it and remember the model.
+    if (!(e instanceof AiError && e.status === 400 && e.kind !== 'BAD_KEY') || noThink().includes(m)) throw e
     try { localStorage.setItem(NO_THINK_KEY, JSON.stringify([...noThink(), m])) } catch { /* */ }
     root = await call(`${BASE}/models/${m}:generateContent`, key.trim(), body(true))
   }

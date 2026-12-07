@@ -110,7 +110,9 @@ class GeminiClient(private val prefs: android.content.SharedPreferences? = null)
             val body = try {
                 execute(request(thinking = name !in noThinking))
             } catch (e: AiException) {
-                if (e.code != 400 || !e.message.orEmpty().contains("thinking", ignoreCase = true) || name in noThinking) throw e
+                // Any 400 (rejected before any work, so free) may be the thinking setting: some models answer only
+                // "Request contains an invalid argument". Ask once more without it and remember the model.
+                if (e.code != 400 || e.kind == AiException.Kind.BAD_KEY || name in noThinking) throw e
                 noThinking += name
                 prefs?.edit()?.putStringSet("no_thinking", noThinking.toSet())?.apply()
                 execute(request(thinking = false))
