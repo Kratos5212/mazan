@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Camera, FileText, ImagePlus, ScanText, X } from 'lucide-preact'
 import { t } from '../i18n'
 import { addPayments, addShifts, getData, saveJob, savePayslip, setSettings, useData } from '../store'
-import { analyze, analyzeEach, analyzeText, prepare, type ImportResult, type ParsedPayslip, type ParsedShift } from '../ai'
+import { analyze, analyzeEach, analyzeText, prepare, type FileJob, type ImportResult, type ParsedPayslip, type ParsedShift } from '../ai'
 import { asText, parseShiftBackup } from '../backup'
 import { dayTimeMillis, parseHm, parseIsoDay, today, ymOfDay, ymOf, type YM } from '../domain/time'
 import { dateMedium, dayShort, ltr, money, num } from '../format'
@@ -23,13 +23,23 @@ const isAiFile = (f: File) => f.type.startsWith('image/') || f.type === 'applica
 
 class FileError extends Error {}
 
-async function readBackup(f: File, key: string, model: string, ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
+/** A file the app reads itself (a backup it understands), or a request for Gemini. */
+async function jobFor(f: File, key: string, ctx: { personName: string; jobNames: string[] }): Promise<FileJob> {
   const bytes = new Uint8Array(await f.arrayBuffer())
+  if (isAiFile(f)) return { bytes, request: async (m) => analyze(key, m, [await prepare(f)], ctx) }
   const shifts = await parseShiftBackup(bytes)
-  if (shifts) return { documentType: 'shift_schedule', summary: t('backup_found_shifts', shifts.length), payslips: [], shifts, payments: [] }
+  if (shifts) return { local: { documentType: 'shift_schedule', summary: t('backup_found_shifts', shifts.length), payslips: [], shifts, payments: [] } }
   const text = asText(bytes)
-  if (text && key.trim()) return analyzeText(key, model, text, ctx)
+  if (text && key.trim()) return { bytes, request: (m) => analyzeText(key, m, text, ctx) }
   throw new FileError(t('backup_unknown', f.name))
+}
+
+/** Keeps the screen on while scanning: a locked phone cuts the connection and the scan is lost (but paid for). */
+async function keepAwake(): Promise<() => void> {
+  try {
+    const lock = await (navigator as any).wakeLock?.request('screen')
+    return () => { lock?.release?.().catch?.(() => {}) }
+  } catch { return () => {} }
 }
 
 export function Importer() {
@@ -49,9 +59,9 @@ export function Importer() {
     try {
       const s = getData().settings
       const ctx = { personName: s.displayName, jobNames: getData().jobs.filter((j) => !j.archived).map((j) => j.name) }
+      const release = await keepAwake()
       const outs = await analyzeEach(s.geminiKey, s.geminiModel, files, ctx,
-        (done, total) => setSt({ k: 'working', done, total }), undefined,
-        async (f) => (isAiFile(f) ? analyze(s.geminiKey, s.geminiModel, [await prepare(f)], ctx) : readBackup(f, s.geminiKey, s.geminiModel, ctx)))
+        (done, total) => setSt({ k: 'working', done, total }), {}, (f) => jobFor(f, s.geminiKey, ctx)).finally(release)
       const results = outs.flatMap((o) => (o.result ? [o.result] : []))
       const errText = (e: unknown) => (e instanceof FileError ? e.message : aiErrorText(e))
       const errors = outs.filter((o) => o.error).map((o) => (files.length > 1 ? t('file_failed', o.index + 1, errText(o.error)) : errText(o.error)))
@@ -81,7 +91,7 @@ export function Importer() {
         <input ref={pick} type="file" multiple hidden onChange={(e) => { add((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = '' }} />
         <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = '' }} />
         {st.k === 'working'
-          ? <div class="empty"><div class="spinner" /><p>{st.total > 1 ? t('analyzing_n', Math.min(st.done + 1, st.total), st.total) : t('analyzing')}</p></div>
+          ? <div class="empty"><div class="spinner" /><p>{st.total > 1 ? t('analyzing_n', Math.min(st.done + 1, st.total), st.total) : t('analyzing')}</p><p class="small muted">{t('ai_keep_open')}</p></div>
           : <button class="btn wide" style={{ minHeight: '52px' }} disabled={!files.length || (!hasKey && files.some(isAiFile))} onClick={run}>{t('analyze')}</button>}
         {st.k === 'error' && <Banner kind="err"><span style={{ whiteSpace: 'pre-line' }}>{st.msg}</span></Banner>}
         <p class="small muted" style={{ margin: '4px' }}>{t('ai_web_note')}</p>

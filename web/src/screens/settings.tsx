@@ -18,7 +18,7 @@ const minToHm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:$
 
 export function aiErrorText(e: unknown): string {
   if (e instanceof AiError) {
-    return { NO_KEY: t('ai_err_no_key'), BAD_KEY: t('ai_err_bad_key'), QUOTA: t('ai_err_quota'), NETWORK: t('ai_err_network'), PARSE: t('ai_err_parse'), TOO_LARGE: t('ai_err_too_large'), OTHER: t('ai_err_other', e.message) }[e.kind]
+    return { NO_KEY: t('ai_err_no_key'), BAD_KEY: t('ai_err_bad_key'), QUOTA: t('ai_err_quota'), QUOTA_DAY: t('ai_err_quota_day'), BUSY: t('ai_err_busy'), DROPPED: t('ai_err_dropped'), NOT_FOUND: t('ai_err_other', e.message), NETWORK: t('ai_err_network'), PARSE: t('ai_err_parse'), TOO_LARGE: t('ai_err_too_large'), OTHER: t('ai_err_other', e.message) }[e.kind]
   }
   return t('ai_err_other', String((e as Error)?.message ?? e))
 }

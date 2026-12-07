@@ -539,4 +539,10 @@ S = {
 "backup_ai_fallback": "Sending the file to Gemini to find shifts…",
 "import_files_hint": "Payslips, schedules, bills, policies, or a backup file from a shift app (like My Shifts). You can pick several files at once.",
 "shifts_overlap_skipped": "%1$s shifts already exist and were skipped",
+"ai_err_busy": "Gemini is busy right now. I retried a few times without using your quota. Try again in a few minutes.",
+"ai_err_quota_day": "Today's free Gemini quota is used up. It resets every day at 10:00 (Israel time).",
+"ai_err_dropped": "The connection dropped mid-scan. Keep the app open and the screen on until the scan finishes, then try again.",
+"ai_keep_open": "Keep the app open until it's done, or the scan fails and wastes quota.",
+"ai_used_backup_model": "(read with the backup model Flash-Lite)",
+"ai_from_cache": "This file was scanned before; the result came from memory",
 }

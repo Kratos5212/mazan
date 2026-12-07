@@ -1,8 +1,12 @@
 /** Gemini (free tier, the user's own key) — called straight from the phone. Port of GeminiClient.kt. */
 import { isoDay, today } from './domain/time'
+import { BACKUP_MODEL, cacheKey, cachePut, classify, nextStep, type CacheEntry, type FailKind } from './aiPolicy'
+import { t } from './i18n'
 
-export type AiErrorKind = 'NO_KEY' | 'BAD_KEY' | 'QUOTA' | 'NETWORK' | 'PARSE' | 'TOO_LARGE' | 'OTHER'
-export class AiError extends Error { constructor(public kind: AiErrorKind, msg: string) { super(msg) } }
+export type AiErrorKind = 'NO_KEY' | 'BAD_KEY' | 'QUOTA' | 'QUOTA_DAY' | 'BUSY' | 'NETWORK' | 'DROPPED' | 'PARSE' | 'TOO_LARGE' | 'NOT_FOUND' | 'OTHER'
+export class AiError extends Error {
+  constructor(public kind: AiErrorKind, msg: string, public status = 0, public retryDelayMs?: number) { super(msg) }
+}
 
 export interface ParsedPayslip {
   employer?: string | null; year?: number | null; month?: number | null; gross?: number | null; net?: number | null
@@ -44,9 +48,8 @@ async function call(url: string, key: string, body?: unknown): Promise<any> {
   if (!resp.ok) {
     let msg = `HTTP ${resp.status}`
     try { msg = JSON.parse(text).error.message ?? msg } catch { /* */ }
-    const kind: AiErrorKind = resp.status === 400 ? (/API.?key/i.test(text) ? 'BAD_KEY' : 'OTHER')
-      : resp.status === 401 || resp.status === 403 ? 'BAD_KEY' : resp.status === 429 ? 'QUOTA' : resp.status === 413 ? 'TOO_LARGE' : 'OTHER'
-    throw new AiError(kind, msg)
+    const c = classify(resp.status, text)
+    throw new AiError(c.kind, msg, resp.status, c.retryDelayMs)
   }
   try { return JSON.parse(text) } catch { throw new AiError('PARSE', 'Unexpected response') }
 }
@@ -90,58 +93,134 @@ function toBase64(b: Blob): Promise<string> {
 
 export interface FileOutcome { index: number; result?: ImportResult; error?: unknown }
 
+/** How a file is read: on the phone (a backup the app understands) or by Gemini (cached by the file's bytes). */
+export type FileJob = { local: ImportResult } | { bytes: Uint8Array; request: (model: string) => Promise<ImportResult> }
+
+const CACHE_KEY = 'mazan.aicache'
+function readCache(): CacheEntry<ImportResult>[] { try { return JSON.parse(localStorage.getItem(CACHE_KEY) ?? '[]') } catch { return [] } }
+function writeCache(key: string, value: ImportResult) {
+  let list = cachePut(readCache(), key, value, Date.now())
+  for (;;) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); return } catch { if (list.length <= 1) return; list = list.slice(0, Math.floor(list.length / 2)) }
+  }
+}
+
+export interface RunDeps {
+  wait: (ms: number) => Promise<void>
+  online: () => boolean
+  /** True if the app went to the background since [since] (the connection is likely cut). */
+  wasHidden: (since: number) => boolean
+  now: () => number
+}
+
+let lastHiddenAt = 0
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lastHiddenAt = Date.now() })
+
+const defaultDeps: RunDeps = {
+  wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  wasHidden: (since) => lastHiddenAt >= since || (typeof document !== 'undefined' && document.visibilityState === 'hidden'),
+  now: () => Date.now(),
+}
+
 /**
- * One request per file (more reliable than many files at once, and one bad file doesn't sink the rest).
- * Rate limits (free tier) are retried after a pause.
+ * One request per file, in order, spending as little free quota as possible: cached results are reused, nothing is
+ * sent while offline, busy/limit answers are retried or moved to the backup model (see aiPolicy.ts).
  */
 export async function analyzeEach(
   key: string, model: string, files: File[], ctx: { personName: string; jobNames: string[] },
-  onProgress: (done: number, total: number) => void, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-  runOne: (file: File) => Promise<ImportResult> = async (file) => analyze(key, model, [await prepare(file)], ctx),
+  onProgress: (done: number, total: number) => void, deps: Partial<RunDeps> = {},
+  toJob: (file: File) => Promise<FileJob> = async (file) => ({ bytes: new Uint8Array(await file.arrayBuffer()), request: async (m) => analyze(key, m, [await prepare(file)], ctx) }),
 ): Promise<FileOutcome[]> {
+  const d = { ...defaultDeps, ...deps }
+  const main = model.trim() || 'gemini-flash-latest'
+  let mainOutToday = false
   const out: FileOutcome[] = []
   for (let i = 0; i < files.length; i++) {
     onProgress(i, files.length)
-    let attempt = 0
-    for (;;) {
-      try {
-        out.push({ index: i, result: await runOne(files[i]) })
-        break
-      } catch (e) {
-        if (e instanceof AiError && e.kind === 'QUOTA' && attempt < 3) { attempt++; await wait(20_000); continue }
-        out.push({ index: i, error: e })
-        if (e instanceof AiError && (e.kind === 'NO_KEY' || e.kind === 'BAD_KEY')) return out
-        break
-      }
+    try {
+      const job = await toJob(files[i])
+      if ('local' in job) { out.push({ index: i, result: job.local }); continue }
+      const ck = await cacheKey(job.bytes)
+      const hit = readCache().find((e) => e.key === ck)
+      if (hit) { out.push({ index: i, result: { ...hit.value, summary: [hit.value.summary, t('ai_from_cache')].filter(Boolean).join(' · ') } }); continue }
+      if (!d.online()) throw new AiError('NETWORK', 'offline')
+      const result = await withPolicy(main, mainOutToday, job.request, d, () => { mainOutToday = true })
+      writeCache(ck, result)
+      out.push({ index: i, result })
+    } catch (e) {
+      out.push({ index: i, error: e })
+      if (e instanceof AiError && (e.kind === 'NO_KEY' || e.kind === 'BAD_KEY')) break
     }
   }
   onProgress(files.length, files.length)
   return out
 }
 
-export async function analyze(key: string, model: string, files: Attachment[], ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
-  if (!key.trim()) throw new AiError('NO_KEY', 'No API key')
-  if (files.reduce((a, f) => a + f.size, 0) > 18 * 1024 * 1024) throw new AiError('TOO_LARGE', 'Files too large')
-  const payload = {
-    contents: [{ role: 'user', parts: [{ text: prompt(ctx) }, ...files.map((f) => ({ inline_data: { mime_type: f.mime, data: f.base64 } }))] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json' },
+async function withPolicy(main: string, mainOut: boolean, request: (model: string) => Promise<ImportResult>, d: RunDeps, markMainOut: () => void): Promise<ImportResult> {
+  let model = mainOut && main !== BACKUP_MODEL ? BACKUP_MODEL : main
+  let attempt = 0
+  let firstError: unknown = null
+  for (;;) {
+    const started = d.now()
+    try {
+      const r = await request(model)
+      return model !== main ? { ...r, summary: [r.summary, t('ai_used_backup_model')].filter(Boolean).join(' ') } : r
+    } catch (e) {
+      if (!(e instanceof AiError)) throw e
+      firstError ??= e
+      if (e.kind === 'NOT_FOUND' && model === BACKUP_MODEL && model !== main) throw firstError
+      const kind: FailKind = e.kind === 'BUSY' || e.kind === 'QUOTA' || e.kind === 'QUOTA_DAY' || e.kind === 'NETWORK' ? e.kind : 'OTHER'
+      if (kind === 'OTHER') throw e
+      attempt++
+      const hidden = kind === 'NETWORK' && d.wasHidden(started)
+      const step = hidden ? { kind: 'fail' as const, reason: 'DROPPED' as const }
+        : nextStep(kind, attempt, model === BACKUP_MODEL, d.now() - started, d.online(), e.retryDelayMs)
+      if (step.kind === 'retry') { await d.wait(step.delayMs); continue }
+      if (step.kind === 'backup') {
+        if (kind === 'QUOTA_DAY') markMainOut()
+        model = BACKUP_MODEL; attempt = 0; continue
+      }
+      throw step.reason === e.kind ? e : new AiError(step.reason, e.message, e.status)
+    }
   }
-  const root = await call(`${BASE}/models/${model.trim() || 'gemini-flash-latest'}:generateContent`, key.trim(), payload)
-  const text: string = (root.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('')
-  return parseResult(text)
+}
+
+const NO_THINK_KEY = 'mazan.nothink'
+const noThink = (): string[] => { try { return JSON.parse(localStorage.getItem(NO_THINK_KEY) ?? '[]') } catch { return [] } }
+
+/**
+ * One generateContent call. "Thinking" is turned off (faster answers, fewer tokens, fewer dropped connections);
+ * a model that refuses that setting is asked again without it, and remembered.
+ */
+async function generate(key: string, model: string, parts: unknown[]): Promise<ImportResult> {
+  if (!key.trim()) throw new AiError('NO_KEY', 'No API key')
+  const m = model.trim() || 'gemini-flash-latest'
+  const body = (think: boolean) => ({
+    contents: [{ role: 'user', parts }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json', ...(think ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
+  })
+  let root: any
+  try {
+    root = await call(`${BASE}/models/${m}:generateContent`, key.trim(), body(noThink().includes(m)))
+  } catch (e) {
+    if (!(e instanceof AiError && e.status === 400 && /thinking/i.test(e.message)) || noThink().includes(m)) throw e
+    try { localStorage.setItem(NO_THINK_KEY, JSON.stringify([...noThink(), m])) } catch { /* */ }
+    root = await call(`${BASE}/models/${m}:generateContent`, key.trim(), body(true))
+  }
+  return parseResult((root.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''))
+}
+
+export async function analyze(key: string, model: string, files: Attachment[], ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
+  if (files.reduce((a, f) => a + f.size, 0) > 18 * 1024 * 1024) throw new AiError('TOO_LARGE', 'Files too large')
+  return generate(key, model, [{ text: prompt(ctx) }, ...files.map((f) => ({ inline_data: { mime_type: f.mime, data: f.base64 } }))])
 }
 
 const BACKUP_NOTE = '\n- This file is a backup/export from a shift-tracking app: return every work shift in it (all dates).'
 
 /** A text file (e.g. a shift app's backup in an unknown format): Gemini reads it as text. */
 export async function analyzeText(key: string, model: string, text: string, ctx: { personName: string; jobNames: string[] }): Promise<ImportResult> {
-  if (!key.trim()) throw new AiError('NO_KEY', 'No API key')
-  const payload = {
-    contents: [{ role: 'user', parts: [{ text: prompt(ctx) + BACKUP_NOTE }, { text: text.slice(0, 400_000) }] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-  }
-  const root = await call(`${BASE}/models/${model.trim() || 'gemini-flash-latest'}:generateContent`, key.trim(), payload)
-  return parseResult((root.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''))
+  return generate(key, model, [{ text: prompt(ctx) + BACKUP_NOTE }, { text: text.slice(0, 400_000) }])
 }
 
 export function parseResult(text: string): ImportResult {
