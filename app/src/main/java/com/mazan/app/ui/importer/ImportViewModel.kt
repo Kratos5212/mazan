@@ -72,11 +72,14 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         if (pending.isNotEmpty()) { files.value = pending; c.pendingImports.value = emptyList() }
     }
 
-    /** No network (or one that can't reach the internet): don't send anything, nothing is charged. */
+    /**
+     * No network at all: don't send anything, nothing is charged. (Not requiring VALIDATED: some VPNs and networks
+     * never report it, and blocking them would stop scanning altogether.)
+     */
     private fun isOnline(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     fun add(uris: List<Uri>) { files.value = (files.value + uris).distinct().take(MAX_FILES); ui.value = ImportUi.Idle }
