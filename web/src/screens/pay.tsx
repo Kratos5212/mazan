@@ -5,7 +5,8 @@ import { deleteAdvance, saveAdvance, useData, useTicker } from '../store'
 import { monthReport, payslipCheck, type AdvanceInfo, type VoluntaryInfo } from '../report'
 import { byPercent, deductionsOf, type JobMonthResult } from '../domain/engine'
 import { isoDay, parseIsoDay, today as todayFn, ymFirstDay, ymLastDay, ymMonth, ymOfDay, ymYear } from '../domain/time'
-import { dayShort, hm, money, monthName, num, numText, parseNum } from '../format'
+import { dayShort, hm, ltr, money, monthName, num, numText, parseNum } from '../format'
+import { fieldLabel } from '../labels'
 import { selectedMonth } from '../ui-state'
 import { Banner, Card, Field, MonthNav, NumField, Page, Row, Sheet, jobColor, nav } from '../ui/kit'
 import type { Advance, Data, Job, Payslip } from '../model'
@@ -46,6 +47,7 @@ export function Pay() {
       )}
       {res.length > 1 && c.taxOverpaid > 50 && <Banner title={t('insight_tax_title')}>{t('insight_tax_overpaid', money(c.taxOverpaid))}</Banner>}
       {res.map((x) => { const job = d.jobs.find((j) => j.id === x.jobId); return job && <JobCard job={job} res={x} law={r.law} month={month} adv={r.advances.get(job.id) ?? null} vol={r.voluntary.get(job.id) ?? null} slipBonus={r.payslipBonus.has(job.id)} /> })}
+      {slips.some((p) => r.results.has(p.jobId)) && <EstVsSlipCard d={d} slips={slips.filter((p) => r.results.has(p.jobId))} />}
       <PayslipsCard d={d} slips={slips} month={month} results={r.results} advances={r.advances} />
       <p class="small muted" style={{ margin: '4px 4px' }}>{t('disclaimer')}</p>
     </Page>
@@ -172,5 +174,38 @@ function AdvanceSheet({ advance, onClose }: { advance: Advance; onClose: () => v
         <button class="btn" disabled={!amt || amt <= 0 || day === null} onClick={() => { saveAdvance({ ...advance, amount: amt!, epochDay: day!, note: note.trim() }); onClose() }}>{t('save')}</button>
       </div>
     </Sheet>
+  )
+}
+
+/** The app's numbers next to the payslip's, for the month's payslips. */
+function EstVsSlipCard({ d, slips }: { d: Data; slips: Payslip[] }) {
+  return (
+    <Card title={t('est_vs_slip')}>
+      {slips.map((p) => {
+        const job = d.jobs.find((j) => j.id === p.jobId)
+        const items = payslipCheck(d, p, Date.now()).filter((i) => i.field === 'GROSS' || i.field === 'NET_SALARY' || i.field === 'NET')
+        return (
+          <>
+            {slips.length > 1 && <div class="sub-head">{job?.name ?? '—'}</div>}
+            <table class="check-t">
+              <thead><tr><th style={{ textAlign: 'start' }} /><th>{t('app_estimate')}</th><th>{t('on_payslip')}</th></tr></thead>
+              <tbody>
+                {items.map((i) => {
+                  const diff = i.actual - i.expected
+                  return (
+                    <tr>
+                      <td>{fieldLabel(i.field)}</td>
+                      <td class="n">{money(i.expected)}</td>
+                      <td class="n">{money(i.actual)}{i.status !== 'OK' && <div class="small" style={{ color: i.status === 'AGAINST_YOU' ? 'var(--err)' : 'var(--pos)' }}>{ltr((diff > 0 ? '+' : '') + money(diff))}</div>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <button class="btn text" style={{ alignSelf: 'flex-start', paddingInline: 0 }} onClick={() => nav('check-' + p.id)}>{t('full_check')}</button>
+          </>
+        )
+      })}
+    </Card>
   )
 }

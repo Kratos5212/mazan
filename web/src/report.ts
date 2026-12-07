@@ -3,7 +3,7 @@ import { holidaysBetween, restWindows, type Holiday } from './domain/calendar'
 import { combine, computeShifts, monthResult, type CombinedMonth, type JobMonthResult, type ShiftResult } from './domain/engine'
 import { lawForYear, type LawParams } from './domain/law'
 import { occurrences } from './domain/recurrence'
-import { type Day, type YM, dayStartMillis, today as todayFn, ymFirstDay, ymLastDay, ymOf, ymOfDay, ymYear, ilDay } from './domain/time'
+import { type Day, type YM, dayStartMillis, today as todayFn, ymFirstDay, ymLastDay, ymOf, ymOfDay, ymYear, ilDay, dayOf, daysInMonth } from './domain/time'
 import { compare, type CheckItem } from './domain/check'
 import { type Data, type Job, type Payment, type PaymentMark, type Payslip, type Shift, jobRules, paymentRule, restConfig, shiftInput } from './model'
 
@@ -206,4 +206,62 @@ export function payslipCheck(d: Data, p: Payslip, now: number): CheckItem[] {
   // The bonus itself is still shown as something the app didn't have.
   const known = compare({ ...res, bonuses: res.bonuses - extra }, { bonus: p.bonus }, null)[0]
   return items.map((i) => (i.field === 'BONUS' ? known : i))
+}
+
+// ---------- Paycheck: the salary for a month, estimate until the payslip arrives ----------
+
+export interface PaycheckLine { jobId: number; estimate: number; actual: number | null; slipId: number | null; issues: number; gross: number }
+export interface PaycheckInfo { month: YM; lines: PaycheckLine[]; estimateTotal: number; actualTotal: number; complete: boolean; issues: number }
+
+/** Net to pay as the app estimates it: net salary minus advances, meals and other voluntary deductions. */
+export const estimatedNetToPay = (r: MonthReport, jobId: number) =>
+  (r.results.get(jobId)?.net ?? 0) - (r.advances.get(jobId)?.amount ?? 0) - (r.voluntary.get(jobId)?.meals ?? 0) - (r.voluntary.get(jobId)?.other ?? 0)
+
+export function paycheck(d: Data, month: YM, now: number): PaycheckInfo {
+  const r = monthReport(d, month, now)
+  const y = ymYear(month), mo = (month % 12) + 1
+  const lines: PaycheckLine[] = []
+  for (const [jobId, res] of r.results) {
+    const slip = d.payslips.find((p) => p.jobId === jobId && p.year === y && p.month === mo)
+    let estimate = estimatedNetToPay(r, jobId), issues = 0
+    if (slip) {
+      const items = payslipCheck(d, slip, now)
+      estimate = items.find((i) => i.field === 'NET')?.expected ?? estimate
+      issues = items.filter((i) => i.status === 'AGAINST_YOU').length
+    }
+    lines.push({ jobId, estimate, actual: slip?.net ?? null, slipId: slip?.id ?? null, issues, gross: res.gross })
+  }
+  return {
+    month, lines,
+    estimateTotal: lines.reduce((a, l) => a + l.estimate, 0),
+    actualTotal: lines.reduce((a, l) => a + (l.actual ?? l.estimate), 0),
+    complete: lines.length > 0 && lines.every((l) => l.actual !== null),
+    issues: lines.reduce((a, l) => a + l.issues, 0),
+  }
+}
+
+/** Paid the month after (payday 1–24) or at the end of the same month (25–31). */
+export const paidNextMonth = (job: Job) => !(job.paydayOfMonth >= 25)
+
+/** The day the salary for [month] arrives. */
+export function paydayFor(job: Job, month: YM): Day {
+  const m = paidNextMonth(job) ? month + 1 : month
+  const y = ymYear(m), mm = (m % 12) + 1
+  return dayOf(y, mm, Math.min(Math.max(1, job.paydayOfMonth || 9), daysInMonth(y, mm)))
+}
+
+/** Salary money that arrives in [month]: last month's paycheck for jobs paid next month, this month's for the rest. */
+export function salaryArriving(d: Data, month: YM, now: number): { fromLastMonth: number; fromThisMonth: number } {
+  const last = paycheck(d, month - 1, now)
+  const cur = monthReport(d, month, now)
+  let fromLastMonth = 0, fromThisMonth = 0
+  for (const l of last.lines) {
+    const job = d.jobs.find((j) => j.id === l.jobId)
+    if (job && paidNextMonth(job)) fromLastMonth += l.actual ?? l.estimate
+  }
+  for (const jobId of cur.results.keys()) {
+    const job = d.jobs.find((j) => j.id === jobId)
+    if (job && !paidNextMonth(job)) fromThisMonth += estimatedNetToPay(cur, jobId)
+  }
+  return { fromLastMonth, fromThisMonth }
 }

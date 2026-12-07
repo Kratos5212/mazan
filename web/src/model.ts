@@ -148,6 +148,8 @@ export interface Payslip extends PayslipValues {
   filePath: string | null
   notes: string
   createdAt: number
+  /** Everything Gemini read from the payslip (ParsedPayslip JSON), so settings can be updated later for free. */
+  raw?: string | null
 }
 
 export const PAYSLIP_FIELDS = ['gross', 'net', 'advances', 'incomeTax', 'nationalInsurance', 'healthTax', 'pensionEmployee', 'studyFund', 'hoursTotal', 'hours100', 'hours125', 'hours150', 'hours175', 'hours200', 'travel', 'hourlyRate', 'netSalary', 'bonus', 'meals', 'otherDeductions', 'employerPension', 'severance', 'pensionableSalary', 'vacationBalance', 'sickBalance'] as const

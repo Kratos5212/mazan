@@ -2,7 +2,7 @@
 import type { ImportResult, ParsedPayment, ParsedPayslip, ParsedShift } from './ai'
 import type { Recurrence } from './domain/recurrence'
 import { parseIsoDay, today } from './domain/time'
-import { CATEGORIES, INSURANCE_TYPES, newPayment, type Job, type PayMethod, type Payment, type Settings } from './model'
+import { CATEGORIES, INSURANCE_TYPES, PAYSLIP_FIELDS, newPayment, type Data, type Job, type PayMethod, type Payment, type Payslip, type Settings } from './model'
 
 // ---------- Merging ----------
 
@@ -232,4 +232,45 @@ export function jobFromPayslip(p: ParsedPayslip, base: Job): Job {
   const payType = p.hourlyRate != null ? 'HOURLY' : p.monthlySalary != null ? 'MONTHLY' : 'HOURLY'
   // Pension starts off: if the payslip shows one, it appears as a change ("— → 6%"), same as on Android.
   return { ...base, name: p.employer?.trim() || base.name, employer: p.employer?.trim() ?? '', payType, pensionEnabled: false }
+}
+
+// ---------- Updating from a payslip that's already saved ----------
+
+/**
+ * What the app knows about a saved payslip, as if it had just been read: everything Gemini read ([raw]), with the
+ * stored values on top (they may have been corrected by hand). Old payslips without [raw] use the stored values only.
+ */
+export function slipToParsed(p: Payslip): ParsedPayslip {
+  let raw: ParsedPayslip = {}
+  try { if (p.raw) raw = JSON.parse(p.raw) ?? {} } catch { raw = {} }
+  const out: any = { ...raw, year: p.year, month: p.month }
+  for (const f of PAYSLIP_FIELDS) {
+    const v = p[f]
+    if (v == null) continue
+    out[f === 'studyFund' ? 'studyFundEmployee' : f] = v
+  }
+  return out
+}
+
+/** The newest-payslip rules for a saved payslip, as the importer would work them out. */
+export function slipContext(d: Data, p: Payslip): { newest: boolean; newestOverall: boolean; prevAdvances?: number | null; prevBonus?: number | null } {
+  const ym = p.year * 12 + p.month - 1
+  const at = (s: Payslip) => s.year * 12 + s.month - 1
+  const newest = !d.payslips.some((s) => s.jobId === p.jobId && at(s) > ym)
+  const newestOverall = newest && !d.payslips.some((s) => at(s) > ym)
+  const prev = d.payslips.find((s) => s.jobId === p.jobId && at(s) === ym - 1)
+  return { newest, newestOverall, prevAdvances: prev ? prev.advances ?? null : undefined, prevBonus: prev ? prev.bonus ?? null : undefined }
+}
+
+/** Settings changes a saved payslip implies (empty unless it's the newest for its job). */
+export function savedSlipChanges(d: Data, p: Payslip): Change[] {
+  const job = d.jobs.find((j) => j.id === p.jobId)
+  if (!job) return []
+  const ctx = slipContext(d, p)
+  return ctx.newest ? payslipChanges(job, d.settings, slipToParsed(p), ctx) : []
+}
+
+/** Gemini's answer for a rescan: the payslip of the same month, else the first one. */
+export function pickRescanned(list: ParsedPayslip[], year: number, month: number): ParsedPayslip | null {
+  return list.find((q) => q.year === year && q.month === month) ?? list[0] ?? null
 }

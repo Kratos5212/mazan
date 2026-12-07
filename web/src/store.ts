@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Advance, type Data, type Job, type Payment, type PaymentMark, type Payslip, type Settings, type Shift, defaultSettings, newJob, newPayment } from './model'
 import { type Day, today } from './domain/time'
+import { deletePayslipFile } from './files'
 
 const KEY = 'mazan.v1'
 
@@ -27,7 +28,7 @@ export function normalize(d: any): Data {
     shifts: (d?.shifts ?? []).map((x: any) => ({ breakMinutes: 0, kind: 'WORK', bonus: 0, tips: 0, travel: true, note: '', endMillis: null, ...x })),
     payments: (d?.payments ?? []).map((p: any) => newPayment(p)),
     marks: d?.marks ?? [],
-    payslips: (d?.payslips ?? []).map((p: any) => ({ filePath: null, notes: '', createdAt: Date.now(), ...p })),
+    payslips: (d?.payslips ?? []).map((p: any) => ({ filePath: null, notes: '', createdAt: Date.now(), ...p, raw: typeof p?.raw === 'string' ? p.raw : null })),
     advances: (d?.advances ?? []).map((a: any) => ({ note: '', ...a })),
     settings: s,
   }
@@ -95,10 +96,10 @@ export function saveJob(j: Job): number {
   })
   return id
 }
-export const deleteJob = (id: number) => update((d) => ({
+export const deleteJob = (id: number) => { data.payslips.filter((p) => p.jobId === id).forEach((p) => void deletePayslipFile(p.id)); update((d) => ({
   ...d, jobs: d.jobs.filter((j) => j.id !== id), advances: d.advances.filter((a) => a.jobId !== id), shifts: d.shifts.filter((s) => s.jobId !== id), payslips: d.payslips.filter((p) => p.jobId !== id),
   settings: d.settings.primaryJobId === id ? { ...d.settings, primaryJobId: d.jobs.find((j) => j.id !== id)?.id ?? 0 } : d.settings,
-}))
+})) }
 
 // ---------- shifts ----------
 export function saveShift(s: Shift): number {
@@ -156,7 +157,7 @@ export function savePayslip(p: Payslip): number {
   update((d) => { const [payslips, newId] = upsert(d.payslips, p); id = newId; return { ...d, payslips } })
   return id
 }
-export const deletePayslip = (id: number) => update((d) => ({ ...d, payslips: d.payslips.filter((p) => p.id !== id) }))
+export const deletePayslip = (id: number) => { void deletePayslipFile(id); update((d) => ({ ...d, payslips: d.payslips.filter((p) => p.id !== id) })) }
 
 // ---------- salary advances ----------
 export function saveAdvance(a: Advance): number {

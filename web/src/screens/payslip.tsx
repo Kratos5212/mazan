@@ -1,15 +1,20 @@
 import { useState } from 'preact/hooks'
-import { CircleAlert, Check, Pencil, Trash2, ThumbsUp } from 'lucide-preact'
+import { CircleAlert, Check, Pencil, RefreshCw, SlidersHorizontal, Trash2, ThumbsUp } from 'lucide-preact'
 import { t } from '../i18n'
-import { deletePayslip, savePayslip, useData } from '../store'
+import { deletePayslip, getData, saveJob, savePayslip, setSettings, useData } from '../store'
+import { analyzeEach } from '../ai'
+import { getPayslipFile } from '../files'
+import { pickRescanned, savedSlipChanges, type Change } from '../importLogic'
+import { CHANGE_LABEL, jobFor, keepAwake, rawOf, showValue, toPayslipFields, FileError } from './importer'
+import { aiErrorText } from './settings'
 import { monthReport, payslipCheck } from '../report'
 import { type CheckField, type CheckItem } from '../domain/check'
 import { ymOf, ymMonth, ymYear } from '../domain/time'
 import { money, monthName, num, parseNum, ltr } from '../format'
 import { fieldLabel } from '../labels'
 import { PAYSLIP_FIELDS, type Payslip } from '../model'
-import { selectedMonth } from '../ui-state'
-import { Banner, Card, NumField, Page, Row, SaveBar, Select, TopBar, back, nav, replace, useConfirm } from '../ui/kit'
+import { selectedMonth, toast } from '../ui-state'
+import { Banner, Card, CheckBox, NumField, Page, Row, SaveBar, Select, Sheet, TopBar, back, nav, replace, useConfirm } from '../ui/kit'
 
 const FIELD_LABEL: Record<(typeof PAYSLIP_FIELDS)[number], string> = {
   gross: 'gross', net: 'net_to_pay', advances: 'advances', incomeTax: 'income_tax', nationalInsurance: 'national_insurance', healthTax: 'health_tax',
@@ -34,7 +39,7 @@ export function PayslipEdit({ id }: { id: number | null }) {
 
   const save = () => {
     const p: Payslip = {
-      id: existing?.id ?? 0, jobId, year: ymYear(ym), month: ymMonth(ym), filePath: null, notes: existing?.notes ?? '', createdAt: existing?.createdAt ?? Date.now(),
+      id: existing?.id ?? 0, jobId, year: ymYear(ym), month: ymMonth(ym), filePath: null, notes: existing?.notes ?? '', createdAt: existing?.createdAt ?? Date.now(), raw: existing?.raw ?? null,
       ...Object.fromEntries(PAYSLIP_FIELDS.map((f) => [f, vals[f].trim() ? parseNum(vals[f]) : null])),
     }
     const newId = savePayslip(p)
@@ -76,7 +81,40 @@ export function PayslipCheck({ id }: { id: number }) {
   const d = useData()
   const p = d.payslips.find((x) => x.id === id)
   const [confirm, dialog] = useConfirm()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [sheet, setSheet] = useState<Change[] | null>(null)
   if (!p) return <Page sub><TopBar title={t('payslip_check')} /></Page>
+  const newest = !d.payslips.some((s) => s.jobId === p.jobId && ymOf(s.year, s.month) > ymOf(p.year, p.month))
+
+  const updateSettings = () => {
+    const ch = savedSlipChanges(getData(), p)
+    if (!ch.length) toast(t('settings_up_to_date'))
+    else setSheet(ch)
+  }
+  const rescan = async () => {
+    setErr('')
+    const file = await getPayslipFile(p)
+    if (!file) { toast(t('rescan_upload_again')); nav('import'); return }
+    setBusy(true)
+    const release = await keepAwake()
+    try {
+      const s = getData().settings
+      const ctx = { personName: s.displayName, jobNames: getData().jobs.filter((j) => !j.archived).map((j) => j.name) }
+      const [o] = await analyzeEach(s.geminiKey, s.geminiModel, [file], ctx, () => {}, { fresh: true }, (f) => jobFor(f, s.geminiKey, ctx))
+      if (o.error) throw o.error
+      const q = pickRescanned(o.result?.payslips ?? [], p.year, p.month)
+      if (!q) throw new FileError(t('found_nothing'))
+      const cur = getData().payslips.find((x) => x.id === p.id) ?? p
+      const updated = { ...cur, ...toPayslipFields(q), raw: rawOf(q) }
+      savePayslip(updated)
+      toast(t('rescanned'))
+      const ch = savedSlipChanges(getData(), updated)
+      if (ch.length) setSheet(ch)
+    } catch (e) {
+      setErr(e instanceof FileError ? e.message : aiErrorText(e))
+    } finally { release(); setBusy(false) }
+  }
   const job = d.jobs.find((j) => j.id === p.jobId)
   const month = ymOf(p.year, p.month)
   const res = monthReport(d, month, Date.now()).results.get(p.jobId)
@@ -90,6 +128,13 @@ export function PayslipCheck({ id }: { id: number }) {
         <button class="icon-btn" aria-label={t('delete')} onClick={() => confirm({ title: t('delete_payslip_q'), ok: t('delete'), danger: true, onOk: () => { deletePayslip(p.id); back() } })}><Trash2 /></button>
       </>} />
       <b style={{ fontSize: '18px', fontWeight: 500 }}>{t('payslip_check') + (job ? ' · ' + job.name : '')}</b>
+      {!p.raw && <Banner>{t('old_payslip_banner')}</Banner>}
+      <div class="btns">
+        {newest && <button class="btn outline" disabled={busy} onClick={updateSettings}><SlidersHorizontal />{t('update_settings_from_slip')}</button>}
+        <button class="btn outline" disabled={busy} onClick={rescan}>{busy ? <span class="spinner sm" /> : <RefreshCw />}{t('rescan')}</button>
+      </div>
+      {busy && <p class="small muted" style={{ margin: '0 4px' }}>{t('ai_keep_open')}</p>}
+      {err && <Banner kind="err"><span style={{ whiteSpace: 'pre-line' }}>{err}</span></Banner>}
       {!res || !items.length ? <Banner>{t('check_no_data')}</Banner>
         : against.length ? <Banner kind="warn" title={t('payslip_issues', against.length)}>{t('check_issues_text')}</Banner>
           : <Banner kind="ok" title={t('check_all_good_title')}>{t('check_all_good')}</Banner>}
@@ -125,7 +170,48 @@ export function PayslipCheck({ id }: { id: number }) {
       {[...new Set(against.map((i) => HINT[i.field]).filter(Boolean))].map((h) => <Banner>{t(h!)}</Banner>)}
       <p class="small muted" style={{ margin: '4px' }}>{t('check_disclaimer')}</p>
       {dialog}
+      {sheet && <ChangesSheet changes={sheet} jobId={p.jobId} onClose={() => setSheet(null)} />}
     </Page>
+  )
+}
+
+/** The settings a saved payslip would change, each with a checkbox (like the importer review). */
+function ChangesSheet({ changes, jobId, onClose }: { changes: Change[]; jobId: number; onClose: () => void }) {
+  const [off, setOff] = useState<Set<string>>(() => new Set())
+  const job = getData().jobs.find((j) => j.id === jobId)
+  const on = changes.filter((c) => !off.has(c.key))
+  const apply = () => {
+    const cur = getData()
+    let j = cur.jobs.find((x) => x.id === jobId)
+    let st = cur.settings
+    if (!j) { onClose(); return }
+    for (const c of on) [j, st] = c.apply(j, st)
+    saveJob(j)
+    setSettings(() => st)
+    toast(t('auto_updated', on.length))
+    onClose()
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <h2>{t('update_settings_from_slip')}</h2>
+      <div class="list">
+        {changes.map((c) => {
+          const checked = !off.has(c.key)
+          const toggle = () => { const n = new Set(off); if (checked) n.add(c.key); else n.delete(c.key); setOff(n) }
+          const label = c.key === 'monthlySalary' && job?.payType === 'GLOBAL' ? t('base_salary') : t(CHANGE_LABEL[c.key])
+          return (
+            <div class="item" onClick={toggle}>
+              <CheckBox on={checked} label={label} onToggle={toggle} />
+              <span class="main"><span class="t">{label}</span><span class="s num">{ltr(showValue(c.from) + ' → ' + showValue(c.to))}</span></span>
+            </div>
+          )
+        })}
+      </div>
+      <div class="btns" style={{ justifyContent: 'flex-end' }}>
+        <button class="btn text" onClick={onClose}>{t('cancel')}</button>
+        <button class="btn" disabled={!on.length} onClick={apply}>{t('apply_n', on.length)}</button>
+      </div>
+    </Sheet>
   )
 }
 const FIELD_MONEY = new Set<CheckField>(['GROSS', 'NET_SALARY', 'NET', 'EMPLOYER_PENSION', 'SEVERANCE', 'BONUS', 'MEALS', 'INCOME_TAX', 'NATIONAL_INSURANCE', 'HEALTH_TAX', 'PENSION', 'STUDY_FUND', 'TRAVEL', 'HOURLY_RATE'])

@@ -2,12 +2,13 @@ import { useState } from 'preact/hooks'
 import { Play, Plus, ScanText, Settings as Gear, Square, Smartphone } from 'lucide-preact'
 import { t } from '../i18n'
 import { clockIn, clockOut, setPaid, useData, useTicker } from '../store'
-import { chequesLeft, dueItems, monthReport, type DueItem } from '../report'
+import { chequesLeft, dueItems, monthReport, paycheck, paydayFor, salaryArriving, type DueItem } from '../report'
 import { gridOvertime, gridRest } from '../domain/engine'
 import { daysInMonth, dayOf, today as todayFn, ymOfDay, ymd, type Day } from '../domain/time'
-import { dayShort, hm, ltr, money, num } from '../format'
+import { dayShort, hm, ltr, money, monthName, num } from '../format'
 import { holidayLabel } from '../labels'
 import { Banner, Card, CheckBox, Page, Row, Stat, jobColor, nav, navTab } from '../ui/kit'
+import { selectedMonth } from '../ui-state'
 import type { Data, Job } from '../model'
 import { isStandalone } from '../platform'
 
@@ -36,8 +37,9 @@ export function Home() {
 
       {!isStandalone() && <InstallHint />}
       <ClockCard d={d} now={now} report={r} />
+      <PaycheckCard d={d} month={month - 1} today={today} now={now} />
       <MonthCard r={r} />
-      <CashflowCard dues={monthDues} net={r.combined.net} />
+      <CashflowCard dues={monthDues} salary={salaryArriving(d, month, now)} lastMonth={month - 1} />
       <Card title={t('upcoming_payments')} action={<button class="link" onClick={() => navTab('payments')}>{t('see_all')}</button>}>
         {upcoming.length === 0 && <div class="muted">{t('no_upcoming')}</div>}
         <div class="list">{upcoming.map((it) => <DueRow item={it} today={today} />)}</div>
@@ -143,16 +145,50 @@ function MonthCard({ r }: { r: ReturnType<typeof monthReport> }) {
   )
 }
 
-function CashflowCard({ dues, net }: { dues: DueItem[]; net: number }) {
+/** Last month's salary: an estimate until its payslip is uploaded, then the payslip next to the estimate. */
+function PaycheckCard({ d, month, today, now }: { d: Data; month: number; today: Day; now: number }) {
+  const pc = paycheck(d, month, now)
+  if (!pc.lines.length) return null
+  const main = pc.lines.map((l) => d.jobs.find((j) => j.id === l.jobId)).find((j) => j?.id === d.settings.primaryJobId) ?? d.jobs.find((j) => j.id === pc.lines[0].jobId)
+  const pay = main ? paydayFor(main, month) : null
+  const diff = pc.actualTotal - pc.estimateTotal
+  const open = () => {
+    const slips = pc.lines.filter((l) => l.slipId !== null)
+    if (pc.complete && slips.length === 1) nav('check-' + slips[0].slipId)
+    else { selectedMonth.set(month); navTab('pay') }
+  }
+  return (
+    <Card title={t('paycheck_title', monthName(month))} onClick={open}>
+      {pay !== null && <div class="muted small" style={{ marginTop: '-6px' }}>{pay > today ? t('paycheck_on', dayShort(pay)) : t('paycheck_was', dayShort(pay))}</div>}
+      <div class="label">{pc.complete ? t('paycheck_actual') : t('paycheck_estimate')}</div>
+      <div class="big money">{money(pc.actualTotal)}</div>
+      {pc.lines.length > 1 && pc.lines.map((l) => {
+        const job = d.jobs.find((j) => j.id === l.jobId)
+        return <Row label={<span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><i class="dot" style={{ background: jobColor(job?.colorIndex ?? 0) }} />{job?.name ?? '—'} · <span class="muted">{t(l.actual !== null ? 'from_payslip_short' : 'estimate_short')}</span></span>} value={money(l.actual ?? l.estimate)} />
+      })}
+      {pc.complete ? <>
+        <Row label={t('app_estimate')} value={money(pc.estimateTotal)} />
+        <Row label={t('difference')} value={<span style={{ color: Math.abs(diff) <= 10 ? undefined : diff > 0 ? 'var(--pos)' : 'var(--err)' }}>{ltr((diff > 0 ? '+' : '') + money(diff))}</span>} />
+        <div style={{ marginTop: '6px' }}><span class={'pill-s ' + (pc.issues ? 'err' : '')}>{pc.issues ? t('payslip_issues', pc.issues) : t('payslip_ok')}</span></div>
+      </> : <>
+        <div class="muted small" style={{ marginTop: '4px' }}>{t('waiting_payslip')}</div>
+        <div class="btns" style={{ marginTop: '6px' }}><button class="btn outline" onClick={(e) => { e.stopPropagation(); nav('import') }}><ScanText />{t('scan_payslip')}</button></div>
+      </>}
+    </Card>
+  )
+}
+
+function CashflowCard({ dues, salary, lastMonth }: { dues: DueItem[]; salary: { fromLastMonth: number; fromThisMonth: number }; lastMonth: number }) {
   const bills = dues.filter((x) => !x.payment.isIncome)
   const otherIncome = dues.filter((x) => x.payment.isIncome).reduce((a, x) => a + x.amount, 0)
   if (!bills.length && !otherIncome) return null
   const total = bills.reduce((a, x) => a + x.amount, 0)
   const paid = bills.filter((x) => x.paid).reduce((a, x) => a + x.amount, 0)
-  const income = net + otherIncome
+  const income = salary.fromLastMonth + salary.fromThisMonth + otherIncome
   const left = income - total
   return (
     <Card title={t('cashflow_month')}>
+      {salary.fromLastMonth > 0 && <Row label={t('salary_of', monthName(lastMonth))} value={money(salary.fromLastMonth)} />}
       <Row label={t('expected_income')} value={money(income)} />
       <Row label={t('bills_and_dues')} value={money(-total)} />
       <Row label={t('left_after_bills')} value={money(left)} strong color={left < 0 ? 'var(--err)' : 'var(--pri)'} />

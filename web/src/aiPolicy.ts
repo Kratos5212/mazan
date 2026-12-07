@@ -48,6 +48,7 @@ export function classify(status: number, body: string): { kind: 'BUSY' | 'QUOTA'
 
 // ---------- Result cache: the same file is never paid for twice ----------
 
+// Bump whenever the extraction prompt or ParsedPayslip/ImportResult shape changes, so old answers aren't reused.
 export const CACHE_VERSION = 'v3'
 const CACHE_MAX = 40
 

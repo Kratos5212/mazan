@@ -13,18 +13,19 @@ import { pendingFiles, selectedMonth, toast } from '../ui-state'
 import { jobFromPayslip, mergeResults, payslipChanges, toPayment, type Change, type ChangeKey, type ChangeValue } from '../importLogic'
 import { aiErrorText } from './settings'
 import { isEmbedded } from '../platform'
+import { putPayslipFile } from '../files'
 
 type St = { k: 'idle' } | { k: 'working'; done: number; total: number } | { k: 'error'; msg: string } | { k: 'review'; r: ImportResult; errors: string[] }
 
 const MAX_FILES = 20
 
 /** Images and PDFs go to Gemini; anything else is treated as another app's backup/export file. */
-const isAiFile = (f: File) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(pdf|jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)
+export const isAiFile = (f: File) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(pdf|jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)
 
-class FileError extends Error {}
+export class FileError extends Error {}
 
 /** A file the app reads itself (a backup it understands), or a request for Gemini. */
-async function jobFor(f: File, key: string, ctx: { personName: string; jobNames: string[] }): Promise<FileJob> {
+export async function jobFor(f: File, key: string, ctx: { personName: string; jobNames: string[] }): Promise<FileJob> {
   const bytes = new Uint8Array(await f.arrayBuffer())
   if (isAiFile(f)) return { bytes, request: async (m) => analyze(key, m, [await prepare(f)], ctx) }
   const shifts = await parseShiftBackup(bytes)
@@ -35,7 +36,7 @@ async function jobFor(f: File, key: string, ctx: { personName: string; jobNames:
 }
 
 /** Keeps the screen on while scanning: a locked phone cuts the connection and the scan is lost (but paid for). */
-async function keepAwake(): Promise<() => void> {
+export async function keepAwake(): Promise<() => void> {
   try {
     const lock = await (navigator as any).wakeLock?.request('screen')
     return () => { lock?.release?.().catch?.(() => {}) }
@@ -62,7 +63,8 @@ export function Importer() {
       const release = await keepAwake()
       const outs = await analyzeEach(s.geminiKey, s.geminiModel, files, ctx,
         (done, total) => setSt({ k: 'working', done, total }), {}, (f) => jobFor(f, s.geminiKey, ctx)).finally(release)
-      const results = outs.flatMap((o) => (o.result ? [o.result] : []))
+      // Remember which file each payslip came from, so the file can be kept for a later rescan.
+      const results = outs.flatMap((o) => (o.result ? [{ ...o.result, payslips: o.result.payslips.map((p) => ({ ...p, _src: o.index })) }] : []))
       const errText = (e: unknown) => (e instanceof FileError ? e.message : aiErrorText(e))
       const errors = outs.filter((o) => o.error).map((o) => (files.length > 1 ? t('file_failed', o.index + 1, errText(o.error)) : errText(o.error)))
       if (!results.length) setSt({ k: 'error', msg: errors.join('\n') })
@@ -98,7 +100,7 @@ export function Importer() {
       </>}
       {st.k === 'review' && <>
         {st.errors.length > 0 && <Banner kind="warn"><span style={{ whiteSpace: 'pre-line' }}>{st.errors.join('\n')}</span></Banner>}
-        <Review r={st.r} onDone={reset} />
+        <Review r={st.r} files={files} onDone={reset} />
       </>}
     </Page>
   )
@@ -146,7 +148,7 @@ function defaultJobFor(d: Data, p: ParsedPayslip): number {
   return (jobs.find((j) => j.id === d.settings.primaryJobId) ?? jobs[0]).id
 }
 
-const CHANGE_LABEL: Record<ChangeKey, string> = {
+export const CHANGE_LABEL: Record<ChangeKey, string> = {
   hourlyRate: 'hourly_rate', monthlySalary: 'monthly_salary_gross', travelPerDay: 'travel_per_day', pensionPct: 'chg_pension_pct',
   pensionProvider: 'chg_pension_provider', studyPct: 'chg_study_pct', studyProvider: 'chg_study_provider', creditPoints: 'credit_points',
   taxMain: 'chg_tax_main', taxFixed: 'chg_tax_fixed', jobScope: 'job_scope', startDate: 'start_date', employer: 'employer',
@@ -154,7 +156,7 @@ const CHANGE_LABEL: Record<ChangeKey, string> = {
   mealMonthly: 'meal_monthly', monthlyBonus: 'monthly_bonus',
 }
 
-function showValue(v: ChangeValue): string {
+export function showValue(v: ChangeValue): string {
   switch (v.kind) {
     case 'money': return money(v.v, true)
     case 'num': return num(v.v)
@@ -195,7 +197,7 @@ function planAll(d: Data, slips: ParsedPayslip[], jobFor: number[]): Plan[] {
   })
 }
 
-function toPayslipFields(p: ParsedPayslip) {
+export function toPayslipFields(p: ParsedPayslip) {
   return {
     gross: p.gross ?? null, net: p.net ?? null, incomeTax: p.incomeTax ?? null, nationalInsurance: p.nationalInsurance ?? null,
     healthTax: p.healthTax ?? null, pensionEmployee: p.pensionEmployee ?? null, studyFund: p.studyFundEmployee ?? null,
@@ -207,9 +209,12 @@ function toPayslipFields(p: ParsedPayslip) {
   }
 }
 
+/** What Gemini read, as stored with the payslip (without app-only fields). */
+export const rawOf = (p: ParsedPayslip) => { const { _src, ...rest } = p; return JSON.stringify(rest) }
+
 const hasValues = (p: ParsedPayslip) => PAYSLIP_FIELDS.some((f) => (f === 'studyFund' ? p.studyFundEmployee : (p as any)[f]) != null)
 
-function Review({ r, onDone }: { r: ImportResult; onDone: () => void }) {
+function Review({ r, files, onDone }: { r: ImportResult; files: File[]; onDone: () => void }) {
   const d = useData()
   const jobs = d.jobs.filter((j) => !j.archived)
   const slips = r.payslips.filter(hasValues)
@@ -251,8 +256,10 @@ function Review({ r, onDone }: { r: ImportResult; onDone: () => void }) {
       const existing = getData().payslips.find((s) => s.jobId === jobId && s.year === y && s.month === m)
       lastId = savePayslip({
         ...(existing ?? { id: 0, filePath: null, notes: '', createdAt: Date.now() }),
-        jobId, year: y, month: m, ...toPayslipFields(slips[i]),
+        jobId, year: y, month: m, ...toPayslipFields(slips[i]), raw: rawOf(slips[i]),
       })
+      const src = slips[i]._src
+      if (src != null && files[src] && isAiFile(files[src])) void putPayslipFile({ id: lastId, jobId, year: y, month: m }, files[src])
     }
     setSlipsDone(true)
     if (changed) toast(t('auto_updated', changed))

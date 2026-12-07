@@ -20,6 +20,8 @@ export interface ParsedPayslip {
   netSalary?: number | null; meals?: number | null; otherDeductions?: number | null; bonus?: number | null
   travelIsMonthly?: boolean | null; pensionableSalary?: number | null; employerPension?: number | null; severance?: number | null
   vacationBalance?: number | null; sickBalance?: number | null
+  /** app only: index of the file it was read from (kept through merging), never sent to Gemini */
+  _src?: number | null
 }
 export interface ParsedShift {
   date: string; start: string; end: string; breakMinutes?: number | null; note?: string | null
@@ -111,6 +113,8 @@ export interface RunDeps {
   /** True if the app went to the background since [since] (the connection is likely cut). */
   wasHidden: (since: number) => boolean
   now: () => number
+  /** Ask Gemini again even if this file's answer is cached (an explicit rescan). */
+  fresh?: boolean
 }
 
 let lastHiddenAt = 0
@@ -142,7 +146,7 @@ export async function analyzeEach(
       const job = await toJob(files[i])
       if ('local' in job) { out.push({ index: i, result: job.local }); continue }
       const ck = await cacheKey(job.bytes)
-      const hit = readCache().find((e) => e.key === ck)
+      const hit = d.fresh ? undefined : readCache().find((e) => e.key === ck)
       if (hit) { out.push({ index: i, result: { ...hit.value, summary: [hit.value.summary, t('ai_from_cache')].filter(Boolean).join(' · ') } }); continue }
       if (!d.online()) throw new AiError('NETWORK', 'offline')
       const result = await withPolicy(main, mainOutToday, job.request, d, () => { mainOutToday = true })
