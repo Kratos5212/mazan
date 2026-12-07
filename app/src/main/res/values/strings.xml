@@ -46,8 +46,10 @@
     <string name="analyze">נתח</string>
     <string name="analyzing">קורא את המסמך…</string>
     <string name="analyzing_n">מנתח קובץ %1$s מתוך %2$s…</string>
+    <string name="app_estimate">הערכת האפליקציה</string>
     <string name="app_name">מאזן</string>
     <string name="appearance">תצוגה</string>
+    <string name="apply_n">החלת %1$s שינויים</string>
     <string name="archive">העברה לארכיון</string>
     <string name="archive_hint">עבודה בארכיון לא מופיעה בשעון ובחישובים חדשים</string>
     <string name="archive_job">העברה לארכיון</string>
@@ -152,10 +154,14 @@
     <string name="delete_advance_q">למחוק את המפרעה?</string>
     <string name="delete_job_q">למחוק את העבודה?</string>
     <string name="delete_job_text">כל המשמרות והתלושים של העבודה יימחקו. אפשר במקום זה להעביר לארכיון.</string>
+    <string name="delete_payment">מחיקת התשלום</string>
     <string name="delete_payment_q">למחוק את התשלום?</string>
     <string name="delete_payment_text">התשלום וההיסטוריה שלו יימחקו.</string>
     <string name="delete_payslip_q">למחוק את התלוש?</string>
+    <string name="delete_policy">מחיקת הפוליסה</string>
     <string name="delete_shift_q">למחוק את המשמרת?</string>
+    <string name="deleted">נמחק</string>
+    <string name="difference">הפרש</string>
     <string name="disclaimer">החישובים הם הערכה לפי החוק ולפי מה שהזנת, ואינם ייעוץ משפטי או מס. הסכם קיבוצי או חוזה אישי עשויים לקבוע אחרת.</string>
     <string name="due_date">תאריך תשלום</string>
     <string name="earnings">תשלומים</string>
@@ -173,6 +179,8 @@
     <string name="end_shift">סיום משמרת</string>
     <string name="ended">הסתיים</string>
     <string name="enter_manually">הזנה ידנית</string>
+    <string name="est_vs_slip">הערכה מול תלוש</string>
+    <string name="estimate_short">הערכה</string>
     <string name="estimated_pay">שכר משוער</string>
     <string name="every_how_many_months">כל כמה חודשים</string>
     <string name="every_how_many_weeks">כל כמה שבועות</string>
@@ -196,6 +204,8 @@
     <string name="found">מה מצאתי</string>
     <string name="found_nothing">לא מצאתי נתונים שאפשר לייבא. נסה צילום ברור יותר או מסמך אחר.</string>
     <string name="friday_from">שישי מ-</string>
+    <string name="from_payslip_short">תלוש</string>
+    <string name="full_check">לבדיקה המלאה</string>
     <string name="fund_provider">חברה מנהלת</string>
     <string name="gallery">גלריה</string>
     <string name="global_hint">משכורת גלובלית כוללת מספר קבוע של שעות נוספות. מאזן יתריע אם עבדת יותר ממה שמשולם לך.</string>
@@ -396,6 +406,7 @@
     <string name="ob_start">בוא נתחיל</string>
     <string name="ob_tagline">שעות, שכר ותשלומים, לפי החוק בישראל</string>
     <string name="ok">אישור</string>
+    <string name="old_payslip_banner">התלוש נשמר בגרסה קודמת של האפליקציה. סריקה מחדש תמלא את הנתונים החדשים (ארוחות, בונוס, יתרות ועוד).</string>
     <string name="old_payslip_note">יש תלוש חדש יותר לעבודה הזו, לכן ההגדרות לא ישתנו</string>
     <string name="on_due_day">ביום התשלום</string>
     <string name="on_payslip">בתלוש</string>
@@ -413,6 +424,11 @@
     <string name="pay_hourly">שעתי</string>
     <string name="pay_method">אמצעי תשלום</string>
     <string name="pay_monthly">חודשי</string>
+    <string name="paycheck_actual">נטו לתשלום לפי התלוש</string>
+    <string name="paycheck_estimate">נטו לתשלום משוער</string>
+    <string name="paycheck_on">תיכנס ב-%1$s</string>
+    <string name="paycheck_title">המשכורת של %1$s</string>
+    <string name="paycheck_was">נכנסה ב-%1$s</string>
     <string name="payday">יום המשכורת בחודש</string>
     <string name="payday_hint">בדרך כלל עד ה-9 בחודש</string>
     <string name="payday_in">משכורת מ%1$s בעוד %2$d ימים</string>
@@ -465,12 +481,16 @@
     <string name="renewal_date">תאריך חידוש</string>
     <string name="renews_in">חידוש בעוד %d ימים</string>
     <string name="repeats">חוזר</string>
+    <string name="rescan">סריקה מחדש</string>
+    <string name="rescan_upload_again">הקובץ המקורי לא נשמר. העלה שוב את התלוש והוא יתעדכן.</string>
+    <string name="rescanned">התלוש עודכן</string>
     <string name="rest_day_pay">תוספת שבת וחג</string>
     <string name="rest_day_pay_hint" formatted="false">150% על עבודה בשבת וחג (175%-200% בשעות נוספות)</string>
     <string name="rest_day_pill">שבת/חג</string>
     <string name="rest_premium">תוספת שבת/חג</string>
     <string name="restore_backup">שחזור מגיבוי</string>
     <string name="running">פעילה</string>
+    <string name="salary_of">משכורת %1$s</string>
     <string name="saturday_until">שבת עד</string>
     <string name="save">שמירה</string>
     <string name="save_all_payslips">שמירת %1$s תלושים</string>
@@ -482,6 +502,7 @@
     <string name="secondary_rate">שיעור מס קבוע</string>
     <string name="see_all">הכל</string>
     <string name="settings">הגדרות</string>
+    <string name="settings_up_to_date">ההגדרות כבר מעודכנות לפי התלוש</string>
     <string name="severance">פיצויים</string>
     <string name="shabbat_holidays">שבת וחגים</string>
     <string name="shabbat_intro" formatted="false">קובע מתי חלים תעריפי שבת וחג (150%). החגים מחושבים אוטומטית לפי הלוח העברי.</string>
@@ -536,8 +557,10 @@
     <string name="upcoming_holidays">החגים הקרובים</string>
     <string name="upcoming_payments">תשלומים קרובים</string>
     <string name="update">עדכון</string>
+    <string name="update_settings_from_slip">עדכון הגדרות לפי התלוש</string>
     <string name="vacation_balance">יתרת חופשה</string>
     <string name="view_document">צפייה במסמך</string>
+    <string name="waiting_payslip">מחכה לתלוש. עד אז זו הערכה לפי המשמרות שרשמת.</string>
     <string name="week_five">5 ימים</string>
     <string name="week_six">6 ימים</string>
     <string name="weekly_ot">שעות נוספות שבועיות</string>

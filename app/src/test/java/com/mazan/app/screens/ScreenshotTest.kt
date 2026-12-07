@@ -2,6 +2,7 @@ package com.mazan.app.screens
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -46,7 +47,7 @@ class ScreenshotTest {
         val app = ApplicationProvider.getApplicationContext<MazanApp>()
         val repo = app.container.repository
         if (!onboarded) return@runBlocking
-        val cafe = repo.saveJob(JobEntity(name = "קפה לנדוור", employer = "לנדוור", colorIndex = 0, payType = PayType.HOURLY, hourlyRate = 42.0, travelPerDay = 22.6, defaultBreakMinutes = 30, pensionProvider = "מגדל מקפת"))
+        val cafe = repo.saveJob(JobEntity(name = "בית קפה", employer = "", colorIndex = 0, payType = PayType.HOURLY, hourlyRate = 42.0, travelPerDay = 22.6, defaultBreakMinutes = 30, pensionProvider = "מגדל מקפת"))
         val office = repo.saveJob(JobEntity(name = "משרד", colorIndex = 1, payType = PayType.MONTHLY, monthlySalary = 4_500.0, jobScopePct = 50.0, taxMode = TaxMode.SECONDARY, secondaryTaxRatePct = 47.0, pensionEnabled = false))
         app.container.settings.update { it.copy(onboardingDone = true, displayName = "נועה", creditPoints = 2.25, primaryJobId = cafe) }
 
@@ -62,6 +63,13 @@ class ScreenshotTest {
             }
         }
         repo.saveShift(ShiftEntity(jobId = cafe, startMillis = System.currentTimeMillis() - 3 * 3_600_000L - 17 * 60_000L))
+        // Last month: shifts at the cafe (no payslip yet) and the office payslip already in.
+        val last = month.minusMonths(1)
+        (1..last.lengthOfMonth()).map { last.atDay(it) }.filter { it.dayOfWeek.value in 1..4 }.forEach { d ->
+            repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 8), endMillis = ms(d, 16), breakMinutes = 30))
+        }
+        val lastOffice = repo.reportFor(last).results.getValue(office)
+        repo.savePayslip(PayslipEntity(jobId = office, year = last.year, month = last.monthValue, gross = lastOffice.gross, netSalary = lastOffice.net, net = lastOffice.net - 60))
         repo.saveAdvance(AdvanceEntity(jobId = cafe, epochDay = month.atDay(1).toEpochDay(), amount = 500.0, note = "מפרעה"))
 
         val first = month.atDay(1)
@@ -111,6 +119,11 @@ class ScreenshotTest {
         shot("11_import", "import")
         shot("13_job_part_time", Routes.job(2))
         shot("14_rent_cheques", Routes.payment(1))
+        val app = ApplicationProvider.getApplicationContext<MazanApp>()
+        app.container.payMonth.value = YearMonth.now(IL_ZONE).minusMonths(1)
+        shot("15_pay_last_month", "pay")
+        compose.onNode(androidx.compose.ui.test.hasScrollToKeyAction()).performScrollToKey("estVsSlip")
+        shot("16_est_vs_slip")
     }
 
     @Test fun payslipCheck() {

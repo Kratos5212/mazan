@@ -170,4 +170,22 @@ class ImportLogicTest {
         val stored = listOf(com.mazan.app.data.PayslipEntity(jobId = 1, year = 2026, month = 11))
         assertFalse(ImportViewModel.newestIn(1, plans, stored))
     }
+
+    @Test fun sourceIndexSurvivesMergeAndRawRoundTrips() {
+        val a = ImportResult(payslips = listOf(ParsedPayslip(year = 2026, month = 10, gross = 1.0))).taggedWith(0)
+        val b = ImportResult(payslips = listOf(ParsedPayslip(year = 2026, month = 10, net = 2.0), ParsedPayslip(year = 2026, month = 11, gross = 3.0))).taggedWith(1)
+        val merged = ImportLogic.merge(listOf(a, b)).allPayslips
+        assertEquals(listOf(0, 1), merged.map { it.sourceIndex })
+        assertEquals(2.0, merged[0].net!!, 0.0)
+        val raw = com.mazan.app.data.PayslipStore.rawOf(merged[0].copy(meals = 405.0, travelIsMonthly = true))
+        assertFalse("sourceIndex" in raw)
+        val back = com.mazan.app.data.PayslipStore.parseRaw(raw)!!
+        assertEquals(405.0, back.meals!!, 0.0)
+        assertEquals(true, back.travelIsMonthly)
+        val saved = com.mazan.app.data.PayslipStore.applyParsed(com.mazan.app.data.PayslipEntity(id = 5, jobId = 1, year = 2026, month = 10), back)
+        assertEquals(5L, saved.id)
+        assertEquals(405.0, com.mazan.app.data.PayslipStore.toParsed(saved).meals!!, 0.0)
+        // Without raw (older payslips) the reading is rebuilt from the saved values.
+        assertEquals(1.0, com.mazan.app.data.PayslipStore.toParsed(saved.copy(raw = null)).gross!!, 0.0)
+    }
 }

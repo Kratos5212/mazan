@@ -83,7 +83,10 @@ class AiCache(private val file: File, private val max: Int = 40) {
     }
 
     companion object {
-        /** Prompt version: bump when the extraction prompt changes so old answers aren't reused. */
+        /**
+         * Prompt version: bump whenever the extraction prompt (or the fields it asks for) changes, so answers read
+         * with the old prompt aren't reused. Keep in step with CACHE_VERSION in web/src/aiPolicy.ts.
+         */
         const val VERSION = "v3"
 
         fun key(bytes: ByteArray): String =

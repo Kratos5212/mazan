@@ -155,7 +155,7 @@ class GeminiClient(private val prefs: android.content.SharedPreferences? = null)
         /** Loads an image/PDF from a content Uri; images are downscaled to keep uploads small. */
         fun load(context: Context, uri: Uri): Attachment {
             val cr = context.contentResolver
-            val mime = cr.getType(uri) ?: "image/jpeg"
+            val mime = cr.getType(uri) ?: if (uri.path.orEmpty().endsWith(".pdf", ignoreCase = true)) "application/pdf" else "image/jpeg"
             val raw = cr.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
             if (!mime.startsWith("image/")) return Attachment(mime, raw)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -23,6 +23,8 @@ class AppContainer(app: Application) {
     val aiCache = com.mazan.app.ai.AiCache(java.io.File(app.filesDir, "ai_cache.json"))
     /** Files shared into the app (or picked) waiting for the import screen. */
     val pendingImports = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
+    /** A month the Pay tab should show next (set from Home's paycheck card). */
+    val payMonth = kotlinx.coroutines.flow.MutableStateFlow<java.time.YearMonth?>(null)
 }
 
 class MazanApp : Application() {

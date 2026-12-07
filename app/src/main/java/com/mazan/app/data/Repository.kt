@@ -3,6 +3,7 @@ package com.mazan.app.data
 import androidx.room.withTransaction
 import com.mazan.app.domain.CheckField
 import com.mazan.app.domain.CheckItem
+import com.mazan.app.domain.CheckStatus
 import com.mazan.app.domain.CombinedMonth
 import com.mazan.app.domain.PayType
 import com.mazan.app.domain.PayslipCheck
@@ -42,6 +43,8 @@ data class MonthReport(
     val voluntary: Map<Long, VoluntaryInfo> = emptyMap(),
     /** Bonus taken from the month's payslip (on top of what the app knew), per job. Already included in [results]. */
     val payslipBonus: Map<Long, Double> = emptyMap(),
+    /** This month's payslip per job (the latest saved one). */
+    val slips: Map<Long, PayslipEntity> = emptyMap(),
 ) {
     val jobById = jobs.associateBy { it.id }
     val advancesTotal: Double = advanceInfo.filterKeys { it in results }.values.sumOf { it.amount }
@@ -72,6 +75,73 @@ data class MonthReport(
     }
     /** What actually reaches the bank this month: net minus advances already received, meals and other voluntary deductions. */
     val netToPay get() = combined.net - advancesTotal - voluntaryTotal
+
+    /** One job's net to pay (net − advances − meals and other voluntary deductions). */
+    fun netToPayOf(jobId: Long): Double {
+        val res = results[jobId] ?: return 0.0
+        return res.net - advancesFor(jobId) - (voluntary[jobId]?.total ?: 0.0)
+    }
+
+    /** The paycheck for this month: the app's estimate per job, and what the payslip says where there is one. */
+    val paycheck: PaycheckInfo by lazy {
+        val lines = results.keys.map { jobId ->
+            val slip = slips[jobId]
+            if (slip == null) PaycheckLine(jobId, netToPayOf(jobId), null, null, 0, results.getValue(jobId).gross)
+            else {
+                val items = checkPayslip(slip)
+                val est = items.firstOrNull { it.field == CheckField.NET }?.expected ?: netToPayOf(jobId)
+                PaycheckLine(jobId, est, slip.net, slip.id, items.count { it.status == CheckStatus.AGAINST_YOU }, results.getValue(jobId).gross)
+            }
+        }
+        PaycheckInfo(month, lines)
+    }
+}
+
+data class PaycheckLine(
+    val jobId: Long,
+    /** The app's figure for the money that reaches the bank. */
+    val estimate: Double,
+    /** Net to pay on the payslip, when there is one that has it. */
+    val actual: Double?,
+    val slipId: Long?,
+    /** Payslip lines against the user. */
+    val issues: Int,
+    val gross: Double,
+) {
+    val amount get() = actual ?: estimate
+    val fromPayslip get() = actual != null
+}
+
+data class PaycheckInfo(val month: YearMonth, val lines: List<PaycheckLine>) {
+    val estimateTotal = lines.sumOf { it.estimate }
+    val actualTotal = lines.sumOf { it.amount }
+    /** Every job's payslip is in (with its net to pay). */
+    val complete = lines.isNotEmpty() && lines.all { it.slipId != null && it.actual != null }
+    val issues = lines.sumOf { it.issues }
+    val difference get() = actualTotal - estimateTotal
+    fun line(jobId: Long) = lines.firstOrNull { it.jobId == jobId }
+}
+
+object Payday {
+    /** Paid in the following month when the payday is before the 25th; otherwise at the end of the month itself. */
+    fun paidNextMonth(job: JobEntity) = job.paydayOfMonth < 25
+
+    /** The day the paycheck for [month] arrives. */
+    fun dateFor(job: JobEntity, month: YearMonth): LocalDate {
+        val m = if (paidNextMonth(job)) month.plusMonths(1) else month
+        return m.atDay(minOf(job.paydayOfMonth.coerceIn(1, 31), m.lengthOfMonth()))
+    }
+
+    /**
+     * Salary arriving in [current]: the paycheck of the previous month for jobs paid next month ([prev]), and this
+     * month's net to pay for jobs paid at the end of the month ([cur]). Returns (from last month, from this month).
+     */
+    fun incomeIn(prev: MonthReport?, cur: MonthReport): Pair<Double, Double> {
+        val jobs = cur.jobById + (prev?.jobById ?: emptyMap())
+        val fromPrev = prev?.paycheck?.lines.orEmpty().filter { jobs[it.jobId]?.let(::paidNextMonth) ?: true }.sumOf { it.amount }
+        val fromCur = cur.results.keys.filter { jobs[it]?.let { j -> !paidNextMonth(j) } ?: false }.sumOf { cur.netToPayOf(it) }
+        return fromPrev to fromCur
+    }
 }
 
 data class DueItem(
@@ -83,9 +153,11 @@ data class DueItem(
     val cheque: String? = null,
     /** Paid by cheques, but no cheque was handed over for this date yet. */
     val needsCheque: Boolean = false,
+    /** Counts as paid by itself (standing order / card / cheque, date passed) unless unticked. */
+    val auto: Boolean = false,
 ) {
     val signedAmount get() = if (payment.isIncome) payment.amount else -payment.amount
-    val effectiveAmount get() = mark?.amount ?: payment.amount
+    val effectiveAmount get() = if (mark != null && !mark.unpaid) mark.amount else payment.amount
 }
 
 @Serializable
@@ -184,6 +256,7 @@ class Repository(
             month, jobs, shifts.filter { YearMonth.from(it.toInput(now).workday) == month }, results, shiftResults,
             combined, law, calendar.holidaysBetween(month.atDay(1), month.atEndOfMonth()),
             monthAdvances, advanceInfo, voluntary, payslipBonus,
+            results.keys.mapNotNull { id -> slipOf(id)?.let { id to it } }.toMap(),
         )
     }
 
@@ -221,10 +294,18 @@ class Repository(
     suspend fun deletePayment(p: PaymentEntity) = db.payments().delete(p)
     suspend fun addPayments(list: List<PaymentEntity>) = db.payments().insertAll(list)
 
+    /**
+     * Ticks or unticks one occurrence. Automatic payments are paid without a mark, so unticking one stores a mark
+     * with [PaymentMarkEntity.unpaid]; ticking a normal one stores a paid mark.
+     */
     suspend fun markPaid(item: DueItem, paid: Boolean) {
-        if (paid) db.payments().mark(
-            PaymentMarkEntity(paymentId = item.payment.id, dueEpochDay = item.date.toEpochDay(), paidEpochDay = LocalDate.now(IL_ZONE).toEpochDay(), amount = item.payment.amount),
-        ) else db.payments().unmark(item.payment.id, item.date.toEpochDay())
+        val due = item.date.toEpochDay()
+        db.payments().unmark(item.payment.id, due)
+        val today = LocalDate.now(IL_ZONE).toEpochDay()
+        when {
+            paid && !item.auto -> db.payments().mark(PaymentMarkEntity(paymentId = item.payment.id, dueEpochDay = due, paidEpochDay = today, amount = item.payment.amount))
+            !paid && item.auto -> db.payments().mark(PaymentMarkEntity(paymentId = item.payment.id, dueEpochDay = due, paidEpochDay = today, amount = item.payment.amount, unpaid = true))
+        }
     }
 
     fun dueItems(payments: List<PaymentEntity>, marks: List<PaymentMarkEntity>, from: LocalDate, to: LocalDate, today: LocalDate = LocalDate.now(IL_ZONE)): List<DueItem> {
@@ -234,8 +315,9 @@ class Repository(
                 val m = markMap[p.id to d.toEpochDay()]
                 val idx = Cheques.index(p, d)
                 val covered = idx != null && idx >= 0 && idx < (p.chequeCount ?: 0)
+                val auto = (p.autoPay || covered) && !d.isAfter(today)
                 DueItem(
-                    p, d, paid = m != null || ((p.autoPay || covered) && !d.isAfter(today)), mark = m,
+                    p, d, paid = if (m != null) !m.unpaid else auto, mark = m, auto = auto,
                     cheque = if (covered) Cheques.number(p, idx!!) ?: "" else null,
                     needsCheque = p.method == PayMethod.CHEQUE && !covered,
                 )
@@ -251,7 +333,11 @@ class Repository(
 
     suspend fun payslip(id: Long) = db.payslips().get(id)
     suspend fun savePayslip(p: PayslipEntity): Long = db.payslips().upsert(p).let { if (it == -1L) p.id else it }
-    suspend fun deletePayslip(p: PayslipEntity) = db.payslips().delete(p)
+    /** Deletes the payslip and its stored file. */
+    suspend fun deletePayslip(p: PayslipEntity) {
+        db.payslips().delete(p)
+        p.filePath?.let { runCatching { java.io.File(it).delete() } }
+    }
 
     suspend fun reportFor(month: YearMonth): MonthReport {
         val from = month.atDay(1).minusDays(7)

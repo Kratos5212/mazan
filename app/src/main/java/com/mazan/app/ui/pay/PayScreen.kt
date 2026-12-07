@@ -51,6 +51,7 @@ import com.mazan.app.R
 import com.mazan.app.data.JobEntity
 import com.mazan.app.data.MonthReport
 import com.mazan.app.data.PayslipEntity
+import com.mazan.app.domain.CheckField
 import com.mazan.app.domain.CheckStatus
 import com.mazan.app.domain.IL_ZONE
 import com.mazan.app.domain.JobMonthResult
@@ -65,6 +66,7 @@ import com.mazan.app.ui.components.MonthSwitcher
 import com.mazan.app.ui.components.SectionCard
 import com.mazan.app.ui.components.StatRow
 import com.mazan.app.ui.components.appViewModel
+import com.mazan.app.ui.components.signedMoney
 import com.mazan.app.ui.formatHm
 import com.mazan.app.ui.formatMoney
 import com.mazan.app.ui.formatMonth
@@ -108,6 +110,11 @@ class PayViewModel(private val c: AppContainer) : ViewModel() {
     val history: StateFlow<List<Pair<YearMonth, Double>>> = combine(month, c.repository.jobs, c.repository.settings) { m, _, _ -> m }
         .mapLatest { m -> (5 downTo 0).map { m.minusMonths(it.toLong()) }.map { it to c.repository.reportFor(it).combined.net } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        // Opened from Home's paycheck card: show that month.
+        viewModelScope.launch { c.payMonth.collect { m -> if (m != null) { month.value = m; c.payMonth.value = null } } }
+    }
 
     fun saveAdvance(a: AdvanceEntity) = viewModelScope.launch { c.repository.saveAdvance(a) }
     fun deleteAdvance(a: AdvanceEntity) = viewModelScope.launch { c.repository.deleteAdvance(a) }
@@ -162,6 +169,10 @@ fun PayScreen(nav: NavController) {
                         editing = a ?: AdvanceEntity(jobId = job.id, epochDay = defaultAdvanceDay(month).toEpochDay(), amount = 0.0)
                     })
                 }
+            }
+            val monthSlips = r.slips.values.toList()
+            if (monthSlips.isNotEmpty()) item(key = "estVsSlip") {
+                EstimateVsPayslipCard(r, monthSlips, onCheck = { nav.navigate(Routes.payslipCheck(it.id)) })
             }
             item {
                 PayslipsSection(
@@ -287,6 +298,54 @@ private fun JobBreakdown(job: JobEntity, res: JobMonthResult, r: MonthReport, st
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             StatRow(stringResource(R.string.actual_ot), stringResource(R.string.hours_x, formatNumber(res.actualOvertimeHours, 1)),
                 sub = stringResource(R.string.actual_ot_sub, formatMoney(res.actualOvertimeValue), formatNumber(job.globalOvertimeHours, 1)))
+        }
+    }
+}
+
+/** Per payslip: gross, net salary and net to pay, the app's figure next to the payslip's, with the difference. */
+@Composable
+private fun EstimateVsPayslipCard(r: MonthReport, slips: List<PayslipEntity>, onCheck: (PayslipEntity) -> Unit) {
+    SectionCard(title = stringResource(R.string.est_vs_slip)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Text("", Modifier.weight(1.2f))
+            Text(stringResource(R.string.app_estimate), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.on_payslip), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        slips.forEachIndexed { i, p ->
+            if (slips.size > 1) {
+                if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                    ColorDot(jobColor(r.jobById[p.jobId]?.colorIndex ?: 0))
+                    Spacer(Modifier.width(8.dp))
+                    Text(r.jobById[p.jobId]?.name ?: "", style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            val items = r.checkPayslip(p).associateBy { it.field }
+            listOf(CheckField.GROSS to R.string.gross, CheckField.NET_SALARY to R.string.net_salary, CheckField.NET to R.string.net_to_pay)
+                .forEach { (field, label) -> items[field]?.let { EstRow(stringResource(label), it) } }
+            if (slips.size > 1) TextButton(onClick = { onCheck(p) }) { Text(stringResource(R.string.full_check)) }
+        }
+        if (slips.size == 1) TextButton(onClick = { onCheck(slips.first()) }, modifier = Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.full_check)) }
+    }
+}
+
+@Composable
+private fun EstRow(label: String, item: com.mazan.app.domain.CheckItem) {
+    val app = item.expected
+    val slip = item.actual
+    val d = item.diff
+    // Same colors as the payslip check table.
+    val color = when (item.status) {
+        CheckStatus.OK -> MaterialTheme.colorScheme.primary
+        CheckStatus.AGAINST_YOU -> MaterialTheme.colorScheme.error
+        CheckStatus.IN_YOUR_FAVOR -> MaterialTheme.colorScheme.tertiary
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+        Text(label, Modifier.weight(1.2f), style = MaterialTheme.typography.bodyMedium)
+        Text(formatMoney(app), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(formatMoney(slip), style = MaterialTheme.typography.bodyMedium.merge(com.mazan.app.ui.theme.Money))
+            Text(signedMoney(d), style = MaterialTheme.typography.labelSmall, color = color)
         }
     }
 }

@@ -162,6 +162,8 @@ data class PaymentMarkEntity(
     val dueEpochDay: Long,
     val paidEpochDay: Long,
     val amount: Double,
+    /** Set for a payment that would count as paid by itself (standing order, card, cheque) but was unticked. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val unpaid: Boolean = false,
 )
 
 @Serializable
@@ -203,6 +205,8 @@ data class PayslipEntity(
     val filePath: String? = null,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** The full ParsedPayslip JSON as read from the file (null for payslips saved before v5). */
+    val raw: String? = null,
 ) {
     fun values() = PayslipValues(
         gross, net, incomeTax, nationalInsurance, healthTax, pensionEmployee, studyFund, hoursTotal,

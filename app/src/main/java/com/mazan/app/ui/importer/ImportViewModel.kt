@@ -3,16 +3,14 @@ package com.mazan.app.ui.importer
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.SystemClock
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mazan.app.AppContainer
 import com.mazan.app.R
 import com.mazan.app.ai.AiException
-import com.mazan.app.ai.AiCache
-import com.mazan.app.ai.AiPolicy
-import com.mazan.app.ai.Attachment
+import com.mazan.app.ai.AiRunner
+import com.mazan.app.ai.taggedWith
 import com.mazan.app.ai.BackupUnknownException
 import com.mazan.app.ai.ShiftBackup
 import com.mazan.app.ai.GeminiClient
@@ -31,12 +29,12 @@ import com.mazan.app.data.InsuranceType
 import com.mazan.app.data.PaymentCategory
 import com.mazan.app.data.PaymentEntity
 import com.mazan.app.data.PayslipEntity
+import com.mazan.app.data.PayslipStore
 import com.mazan.app.data.ShiftEntity
 import com.mazan.app.domain.IL_ZONE
 import com.mazan.app.domain.Recurrence
 import com.mazan.app.domain.ShiftKind
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,6 +80,12 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    /** The files of the last analysis, by index (a parsed payslip's sourceIndex points into this). */
+    private var analyzedFiles: List<Uri> = emptyList()
+
+    private fun runnerFor(context: Context, s: AppSettings) =
+        AiRunner(c.gemini, c.aiCache, s.geminiKey, s.geminiModel, { isOnline(context) }, context.getString(R.string.ai_used_backup_model))
+
     fun add(uris: List<Uri>) { files.value = (files.value + uris).distinct().take(MAX_FILES); ui.value = ImportUi.Idle }
     fun remove(uri: Uri) { files.value = files.value - uri }
     fun reset() { files.value = emptyList(); ui.value = ImportUi.Idle; shiftsSaved.value = false; paymentsSaved.value = false }
@@ -99,7 +103,8 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
             val ctx = ImportContext(LocalDate.now(IL_ZONE), s.displayName, jobs.value.filter { !it.archived }.map { it.name })
             val results = mutableListOf<ImportResult>()
             val failures = mutableListOf<Pair<Int, Throwable>>()
-            var mainOutForToday = false
+            val runner = runnerFor(context, s)
+            analyzedFiles = list
             var stopWith: Throwable? = null
             list.forEachIndexed { i, uri ->
                 stopWith?.let { failures += (i + 1) to it; return@forEachIndexed }
@@ -116,49 +121,10 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
                     backupText = ShiftBackup.textOf(raw)?.take(400_000)
                     if (backupText == null || s.geminiKey.isBlank()) { failures += (i + 1) to BackupUnknownException(name); return@forEachIndexed }
                 }
-                // Same file read before: use that answer, no request.
-                val cacheKey = AiCache.key(raw)
-                withContext(Dispatchers.IO) { c.aiCache.get(cacheKey) }?.let { results += it; return@forEachIndexed }
-                if (backupText != null) ui.value = ImportUi.Working(i + 1, list.size, fallback = true)
-
-                var usingBackup = mainOutForToday && s.geminiModel != AiPolicy.BACKUP_MODEL
-                var retries = 0
-                var original: AiException? = null
-                var att: Attachment? = null
-                while (true) {
-                    if (!isOnline(context)) { failures += (i + 1) to AiException(AiException.Kind.NETWORK, "offline"); break }
-                    val model = if (usingBackup) AiPolicy.BACKUP_MODEL else s.geminiModel
-                    val t0 = SystemClock.elapsedRealtime()
-                    val res = runCatching {
-                        if (backupText != null) c.gemini.analyze(s.geminiKey, model, emptyList(), ctx, backupText)
-                        else {
-                            val a = att ?: withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }.also { att = it }
-                            c.gemini.analyze(s.geminiKey, model, listOf(a), ctx)
-                        }
-                    }
-                    val elapsed = SystemClock.elapsedRealtime() - t0
-                    val err = res.exceptionOrNull()
-                    if (err == null) {
-                        val r = res.getOrThrow()
-                        withContext(Dispatchers.IO) { c.aiCache.put(cacheKey, r) }
-                        results += if (usingBackup) r.copy(summary = (r.summary + " " + context.getString(R.string.ai_used_backup_model)).trim()) else r
-                        break
-                    }
-                    if (err !is AiException) { failures += (i + 1) to err; break }
-                    // The backup model doesn't exist (anymore): report what went wrong with the main one.
-                    if (usingBackup && err.code == 404 && original != null) { failures += (i + 1) to original; break }
-                    when (val step = AiPolicy.nextStep(err.kind, retries, usingBackup, elapsed, err.retryDelayMs, mainOutForToday, s.geminiModel != AiPolicy.BACKUP_MODEL)) {
-                        is AiPolicy.Step.Retry -> { retries++; delay(step.delayMs) }
-                        AiPolicy.Step.SwitchToBackup -> {
-                            if (err.kind == AiException.Kind.QUOTA_DAY) mainOutForToday = true
-                            original = err; usingBackup = true; retries = 0
-                        }
-                        is AiPolicy.Step.Fail -> {
-                            failures += (i + 1) to (if (step.kind == err.kind) err else AiException(step.kind, err.message ?: "", err.code))
-                            break
-                        }
-                    }
-                }
+                if (backupText != null && runner.cached(raw) == null) ui.value = ImportUi.Working(i + 1, list.size, fallback = true)
+                runner.run(raw, ctx, backupText) { GeminiClient.load(context, uri) }
+                    .onSuccess { results += it.taggedWith(i) }
+                    .onFailure { failures += (i + 1) to it }
                 // A bad key, no network, no quota left or a dropped connection will fail the rest the same way: stop.
                 val last = failures.lastOrNull()?.takeIf { it.first == i + 1 }?.second as? AiException ?: return@forEachIndexed
                 if (last.kind in setOf(AiException.Kind.BAD_KEY, AiException.Kind.NO_KEY, AiException.Kind.NETWORK) && results.isEmpty()) {
@@ -227,36 +193,20 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
                 if (changes.isNotEmpty()) { repo.saveJob(job); jobsNow[jobId] = job; applied += changes.size }
             }
             val existing = stored.firstOrNull { it.jobId == jobId && it.year == plan.ym.year && it.month == plan.ym.monthValue }
-            val path = if (plans.size == 1 && files.value.size == 1) keepCopy(context) else null
-            val p = plan.p
-            val entity = (existing ?: PayslipEntity(jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue)).copy(
-                jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue, gross = p.gross, net = p.net, incomeTax = p.incomeTax,
-                nationalInsurance = p.nationalInsurance, healthTax = p.healthTax, pensionEmployee = p.pensionEmployee,
-                studyFund = p.studyFundEmployee, hoursTotal = p.hoursTotal, hours100 = p.hours100, hours125 = p.hours125,
-                hours150 = p.hours150, hours175 = p.hours175, hours200 = p.hours200, travel = p.travel, hourlyRate = p.hourlyRate,
-                advances = p.advances, netSalary = p.netSalary, meals = p.meals, otherDeductions = p.otherDeductions,
-                bonus = p.bonus, employerPension = p.employerPension, severance = p.severance,
-                pensionableSalary = p.pensionableSalary, vacationBalance = p.vacationBalance, sickBalance = p.sickBalance,
-                filePath = path ?: existing?.filePath,
-            )
+            // Keep the file this payslip came from, so it can be viewed and read again later without uploading it.
+            val src = plan.p.sourceIndex?.let { analyzedFiles.getOrNull(it) } ?: analyzedFiles.singleOrNull()
+            val path = src?.let { keepCopy(context, it) }
+            if (path != null) existing?.filePath?.let { old -> withContext(Dispatchers.IO) { runCatching { File(old).delete() } } }
+            val entity = PayslipStore.applyParsed(
+                existing ?: PayslipEntity(jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue), plan.p,
+            ).copy(jobId = jobId, year = plan.ym.year, month = plan.ym.monthValue, filePath = path ?: existing?.filePath)
             ids += repo.savePayslip(entity)
         }
         if (settingsNow != c.settings.current()) c.settings.update { cur -> cur.copy(creditPoints = settingsNow.creditPoints) }
         done(ids, applied)
     }
 
-    /** Copies the first picked file into app storage so the payslip can be viewed later. */
-    private suspend fun keepCopy(context: Context): String? = withContext(Dispatchers.IO) {
-        val uri = files.value.firstOrNull() ?: return@withContext null
-        runCatching {
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val ext = if (mime == "application/pdf") "pdf" else "jpg"
-            val dir = File(context.filesDir, "docs").apply { mkdirs() }
-            val f = File(dir, "payslip_${System.currentTimeMillis()}.$ext")
-            context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
-            f.absolutePath
-        }.getOrNull()
-    }
+    private suspend fun keepCopy(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) { PayslipStore.copyIn(context, uri) }
 
     /** Adds the selected shifts, skipping any that already exist (same job and start time). [done] gets (added, skipped). */
     fun saveShifts(jobId: Long, shifts: List<ParsedShift>, done: (Int, Int) -> Unit) = viewModelScope.launch {

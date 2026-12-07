@@ -37,6 +37,8 @@ fun formatHoursDec(minutes: Int): String = formatNumber(minutes / 60.0, 2)
 fun formatMonth(m: YearMonth): String =
     m.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) + " " + m.year
 
+fun formatMonthName(m: YearMonth): String = m.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault())
+
 fun formatDate(d: LocalDate): String = d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 fun formatDayShort(d: LocalDate): String =

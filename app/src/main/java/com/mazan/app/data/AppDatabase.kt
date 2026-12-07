@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [JobEntity::class, ShiftEntity::class, PaymentEntity::class, PaymentMarkEntity::class, PayslipEntity::class, AdvanceEntity::class],
-    version = 4,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -58,11 +58,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v5: the full parsed payslip, so settings can be updated later without scanning again. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `payslips` ADD COLUMN `raw` TEXT")
+            }
+        }
+
+        /** v6: "not paid" marks, so a payment that counts as paid by itself (standing order, card, cheque) can be unticked. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `payment_marks` ADD COLUMN `unpaid` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val PAYSLIP_V4_COLUMNS = listOf(
             "netSalary", "meals", "otherDeductions", "bonus", "employerPension", "severance",
             "pensionableSalary", "vacationBalance", "sickBalance",
         )
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }

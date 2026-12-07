@@ -59,6 +59,8 @@ data class ParsedPayslip(
     val sickBalance: Double? = null,
     /** The travel line is a fixed monthly sum (quantity 1), not per day. */
     val travelIsMonthly: Boolean? = null,
+    /** Which picked file this payslip came from (set by the app, not by Gemini; kept by [fill]). */
+    val sourceIndex: Int? = null,
 ) {
     val hasData: Boolean get() = listOf(gross, net, incomeTax, nationalInsurance, healthTax, pensionEmployee, studyFundEmployee, hoursTotal, hourlyRate, monthlySalary, travel).any { it != null }
 
@@ -77,8 +79,15 @@ data class ParsedPayslip(
         bonus = bonus ?: o.bonus, employerPension = employerPension ?: o.employerPension, severance = severance ?: o.severance,
         pensionableSalary = pensionableSalary ?: o.pensionableSalary, vacationBalance = vacationBalance ?: o.vacationBalance,
         sickBalance = sickBalance ?: o.sickBalance, travelIsMonthly = travelIsMonthly ?: o.travelIsMonthly,
+        sourceIndex = sourceIndex ?: o.sourceIndex,
     )
 }
+
+/** Marks every payslip of a file's result with the file's index, so the saved payslip can keep that file. */
+fun ImportResult.taggedWith(index: Int) = copy(
+    payslip = payslip?.copy(sourceIndex = index),
+    payslips = payslips.map { it.copy(sourceIndex = index) },
+)
 
 @Serializable
 data class ParsedShift(

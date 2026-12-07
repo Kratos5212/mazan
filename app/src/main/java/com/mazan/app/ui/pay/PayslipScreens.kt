@@ -73,6 +73,37 @@ import com.mazan.app.ui.formatMonth
 import com.mazan.app.ui.formatNumber
 import com.mazan.app.ui.label
 import com.mazan.app.ui.parseDouble
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalView
+import com.mazan.app.ai.AiException
+import com.mazan.app.ai.AiRunner
+import com.mazan.app.ai.GeminiClient
+import com.mazan.app.ai.ImportContext
+import com.mazan.app.ai.ImportLogic
+import com.mazan.app.ai.PrevSlip
+import com.mazan.app.ai.SettingChange
+import com.mazan.app.data.PayslipStore
+import com.mazan.app.ui.importer.ChangeRow
+import com.mazan.app.ui.settings.aiErrorText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -82,12 +113,70 @@ import kotlin.math.abs
 
 class PayslipViewModel(private val c: AppContainer) : ViewModel() {
     val jobs = c.repository.jobs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** A rescan is running. */
+    val rescanning = MutableStateFlow(false)
     suspend fun load(id: Long) = c.repository.payslip(id)
+    suspend fun allPayslips() = c.repository.allPayslips()
     suspend fun report(m: YearMonth) = c.repository.reportFor(m)
     fun save(p: PayslipEntity, done: (Long) -> Unit) = viewModelScope.launch { done(c.repository.savePayslip(p)) }
-    fun delete(p: PayslipEntity, done: () -> Unit) = viewModelScope.launch {
-        p.filePath?.let { runCatching { File(it).delete() } }
-        c.repository.deletePayslip(p); done()
+    fun delete(p: PayslipEntity, done: () -> Unit) = viewModelScope.launch { c.repository.deletePayslip(p); done() }
+
+    /** No later payslip for the same job. */
+    fun isNewest(p: PayslipEntity, all: List<PayslipEntity>) =
+        all.none { it.id != p.id && it.jobId == p.jobId && YearMonth.of(it.year, it.month) > YearMonth.of(p.year, p.month) }
+
+    /** Settings changes this payslip suggests (only for the job's newest payslip; empty otherwise). */
+    suspend fun changesFor(p: PayslipEntity): List<SettingChange> {
+        val all = c.repository.allPayslips()
+        if (!isNewest(p, all)) return emptyList()
+        val job = c.repository.job(p.jobId) ?: return emptyList()
+        val ym = YearMonth.of(p.year, p.month)
+        val prevYm = ym.minusMonths(1)
+        val prev = all.filter { it.jobId == p.jobId && it.year == prevYm.year && it.month == prevYm.monthValue }
+            .maxByOrNull { it.createdAt }?.let { PrevSlip(it.advances, it.bonus) }
+        val newestOverall = all.none { it.id != p.id && YearMonth.of(it.year, it.month) > ym }
+        return ImportLogic.payslipChanges(job, c.settings.current(), PayslipStore.toParsed(p), newest = true, prev = prev, newestOverall = newestOverall)
+    }
+
+    /** Applies [changes] to the payslip's job (and the settings). [done] gets how many were applied. */
+    fun apply(p: PayslipEntity, changes: List<SettingChange>, done: (Int) -> Unit) = viewModelScope.launch {
+        var job = c.repository.job(p.jobId) ?: return@launch
+        var st = c.settings.current()
+        changes.forEach { ch -> val (j, s2) = ch.apply(job, st); job = j; st = s2 }
+        c.repository.saveJob(job)
+        if (st.creditPoints != c.settings.current().creditPoints) c.settings.update { it.copy(creditPoints = st.creditPoints) }
+        done(changes.size)
+    }
+
+    /**
+     * Reads the stored file again with Gemini (same quota-safe runner as the importer) and updates this payslip.
+     * [done] gets the updated payslip, or the error.
+     */
+    fun rescan(context: Context, p: PayslipEntity, done: (Result<PayslipEntity>) -> Unit) = viewModelScope.launch {
+        val file = PayslipStore.fileOf(p) ?: return@launch
+        rescanning.value = true
+        val result = runCatching {
+            val s = c.settings.current()
+            if (s.geminiKey.isBlank()) throw AiException(AiException.Kind.NO_KEY, "no key")
+            val raw = withContext(Dispatchers.IO) { file.readBytes() }
+            val runner = AiRunner(c.gemini, c.aiCache, s.geminiKey, s.geminiModel, { isOnline(context) }, context.getString(R.string.ai_used_backup_model))
+            val ctx = ImportContext(LocalDate.now(IL_ZONE), s.displayName, jobs.value.filter { !it.archived }.map { it.name })
+            val r = runner.run(raw, ctx, fresh = true) { GeminiClient.load(context, Uri.fromFile(file)) }.getOrThrow()
+            val slips = ImportLogic.mergePayslips(r.allPayslips)
+            val parsed = slips.firstOrNull { it.year == p.year && it.month == p.month } ?: slips.firstOrNull()
+                ?: throw AiException(AiException.Kind.OTHER, context.getString(R.string.found_nothing))
+            val updated = PayslipStore.applyParsed(p, parsed)
+            c.repository.savePayslip(updated)
+            updated
+        }
+        rescanning.value = false
+        done(result)
+    }
+
+    private fun isOnline(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }
 
@@ -175,6 +264,7 @@ fun PayslipEditorScreen(id: Long, jobId: Long, month: String, onDone: (Long) -> 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PayslipCheckScreen(id: Long, nav: NavController) {
     val vm = appViewModel(key = "check$id") { PayslipViewModel(it) }
@@ -182,13 +272,34 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
     var slip by remember { mutableStateOf<PayslipEntity?>(null) }
     var report by remember { mutableStateOf<MonthReport?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var newest by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<List<SettingChange>?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var errorText by remember { mutableStateOf<Throwable?>(null) }
+    val rescanning by vm.rescanning.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(id) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(id, reload) {
         slip = vm.load(id)
-        slip?.let { report = vm.report(YearMonth.of(it.year, it.month)) }
+        slip?.let {
+            report = vm.report(YearMonth.of(it.year, it.month))
+            newest = vm.isNewest(it, vm.allPayslips())
+        }
     }
     val p = slip ?: return
     val r = report ?: return
+    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+    /** Shows the changes sheet, or says the settings already match. */
+    fun offerChanges(p: PayslipEntity, quiet: Boolean) = scope.launch {
+        val ch = vm.changesFor(p)
+        if (ch.isEmpty()) { if (!quiet) toast(context.getString(R.string.settings_up_to_date)) } else sheet = ch
+    }
+    sheet?.let { changes ->
+        ChangesSheet(changes, onDismiss = { sheet = null }, onApply = { chosen ->
+            sheet = null
+            vm.apply(p, chosen) { n -> toast(context.getString(R.string.auto_updated, n.toString())); reload++ }
+        })
+    }
     val job: JobEntity? = jobs.firstOrNull { it.id == p.jobId }
     val res = r.results[p.jobId]
     val items = r.checkPayslip(p)
@@ -208,6 +319,7 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.payslip_check) + (job?.name?.let { " · $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+            if (p.raw == null) Banner(stringResource(R.string.old_payslip_banner), BannerKind.INFO)
             when {
                 res == null -> Banner(stringResource(R.string.check_no_data), BannerKind.INFO)
                 against.isEmpty() -> Banner(stringResource(R.string.check_all_good), BannerKind.SUCCESS, title = stringResource(R.string.check_all_good_title))
@@ -240,6 +352,33 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
                     }
                 }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.view_document)) }
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (newest) OutlinedButton(onClick = { offerChanges(p, quiet = false) }, enabled = !rescanning) {
+                    Icon(Icons.Default.Tune, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.update_settings_from_slip))
+                }
+                OutlinedButton(
+                    enabled = !rescanning,
+                    onClick = {
+                        if (PayslipStore.fileOf(p) == null) {
+                            toast(context.getString(R.string.rescan_upload_again)); nav.navigate("import")
+                        } else vm.rescan(context, p) { res ->
+                            res.onSuccess { updated ->
+                                toast(context.getString(R.string.rescanned)); slip = updated; reload++
+                                if (newest) offerChanges(updated, quiet = true)
+                            }.onFailure { e -> errorText = e }
+                        }
+                    },
+                ) {
+                    if (rescanning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, null)
+                    Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.rescan))
+                }
+            }
+            if (rescanning) {
+                val view = LocalView.current
+                DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+                Text(stringResource(R.string.ai_keep_open), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            errorText?.let { Banner(aiErrorText(it), BannerKind.ERROR) }
             Text(stringResource(R.string.check_disclaimer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -247,6 +386,26 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
         stringResource(R.string.delete_payslip_q), stringResource(R.string.cannot_undo), stringResource(R.string.delete),
         onConfirm = { vm.delete(p) { nav.popBackStack() } }, onDismiss = { confirmDelete = false },
     )
+}
+
+/** The settings a payslip suggests, each with a checkbox (all on), and a button to apply the checked ones. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChangesSheet(changes: List<SettingChange>, onDismiss: () -> Unit, onApply: (List<SettingChange>) -> Unit) {
+    val off = remember(changes) { mutableStateListOf<String>() }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            Text(stringResource(R.string.auto_updates), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            changes.forEach { ch ->
+                val on = ch.key !in off
+                ChangeRow(ch, on, enabled = true) { if (on) off += ch.key else off -= ch.key }
+            }
+            val chosen = changes.filter { it.key !in off }
+            Button(onClick = { onApply(chosen) }, enabled = chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text(stringResource(R.string.apply_n, chosen.size.toString()))
+            }
+        }
+    }
 }
 
 @Composable

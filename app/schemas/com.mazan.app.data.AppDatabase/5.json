@@ -1,0 +1,831 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "8b5fd2277bb2cff4d037a5df3872072d",
+    "entities": [
+      {
+        "tableName": "jobs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `employer` TEXT NOT NULL, `colorIndex` INTEGER NOT NULL, `payType` TEXT NOT NULL, `hourlyRate` REAL NOT NULL, `monthlySalary` REAL NOT NULL, `globalOvertimeHours` REAL NOT NULL, `globalOvertimePay` REAL NOT NULL, `workWeek` TEXT NOT NULL, `customDailyHours` REAL, `weeklyOvertime` INTEGER NOT NULL, `restDayPay` INTEGER NOT NULL, `nightBonusPct` REAL NOT NULL, `travelPerDay` REAL NOT NULL, `travelMonthlyCap` REAL NOT NULL, `startEpochDay` INTEGER NOT NULL, `pensionEnabled` INTEGER NOT NULL, `pensionEmployeePct` REAL NOT NULL, `pensionProvider` TEXT NOT NULL, `studyFundEnabled` INTEGER NOT NULL, `studyFundEmployeePct` REAL NOT NULL, `studyFundProvider` TEXT NOT NULL, `taxMode` TEXT NOT NULL, `secondaryTaxRatePct` REAL NOT NULL, `paydayOfMonth` INTEGER NOT NULL, `defaultBreakMinutes` INTEGER NOT NULL, `jobScopePct` REAL NOT NULL, `fixedAdvance` REAL NOT NULL, `travelMonthly` REAL NOT NULL, `monthlyBonus` REAL NOT NULL, `mealPerShift` REAL NOT NULL, `mealMonthly` REAL NOT NULL, `archived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "employer",
+            "columnName": "employer",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "colorIndex",
+            "columnName": "colorIndex",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payType",
+            "columnName": "payType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hourlyRate",
+            "columnName": "hourlyRate",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "monthlySalary",
+            "columnName": "monthlySalary",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "globalOvertimeHours",
+            "columnName": "globalOvertimeHours",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "globalOvertimePay",
+            "columnName": "globalOvertimePay",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workWeek",
+            "columnName": "workWeek",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customDailyHours",
+            "columnName": "customDailyHours",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "weeklyOvertime",
+            "columnName": "weeklyOvertime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restDayPay",
+            "columnName": "restDayPay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nightBonusPct",
+            "columnName": "nightBonusPct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "travelPerDay",
+            "columnName": "travelPerDay",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "travelMonthlyCap",
+            "columnName": "travelMonthlyCap",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startEpochDay",
+            "columnName": "startEpochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pensionEnabled",
+            "columnName": "pensionEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pensionEmployeePct",
+            "columnName": "pensionEmployeePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pensionProvider",
+            "columnName": "pensionProvider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studyFundEnabled",
+            "columnName": "studyFundEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studyFundEmployeePct",
+            "columnName": "studyFundEmployeePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studyFundProvider",
+            "columnName": "studyFundProvider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "taxMode",
+            "columnName": "taxMode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secondaryTaxRatePct",
+            "columnName": "secondaryTaxRatePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paydayOfMonth",
+            "columnName": "paydayOfMonth",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultBreakMinutes",
+            "columnName": "defaultBreakMinutes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jobScopePct",
+            "columnName": "jobScopePct",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fixedAdvance",
+            "columnName": "fixedAdvance",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "travelMonthly",
+            "columnName": "travelMonthly",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "monthlyBonus",
+            "columnName": "monthlyBonus",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealPerShift",
+            "columnName": "mealPerShift",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealMonthly",
+            "columnName": "mealMonthly",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "archived",
+            "columnName": "archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "shifts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `jobId` INTEGER NOT NULL, `startMillis` INTEGER NOT NULL, `endMillis` INTEGER, `breakMinutes` INTEGER NOT NULL, `kind` TEXT NOT NULL, `bonus` REAL NOT NULL, `tips` REAL NOT NULL, `travel` INTEGER NOT NULL, `note` TEXT NOT NULL, FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jobId",
+            "columnName": "jobId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startMillis",
+            "columnName": "startMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endMillis",
+            "columnName": "endMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "breakMinutes",
+            "columnName": "breakMinutes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bonus",
+            "columnName": "bonus",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tips",
+            "columnName": "tips",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "travel",
+            "columnName": "travel",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_shifts_jobId",
+            "unique": false,
+            "columnNames": [
+              "jobId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_shifts_jobId` ON `${TABLE_NAME}` (`jobId`)"
+          },
+          {
+            "name": "index_shifts_startMillis",
+            "unique": false,
+            "columnNames": [
+              "startMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_shifts_startMillis` ON `${TABLE_NAME}` (`startMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "jobs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "jobId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "payments",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `category` TEXT NOT NULL, `isIncome` INTEGER NOT NULL, `recurrence` TEXT NOT NULL, `intervalCount` INTEGER NOT NULL, `startEpochDay` INTEGER NOT NULL, `endEpochDay` INTEGER, `installments` INTEGER, `reminderDaysBefore` INTEGER NOT NULL, `autoPay` INTEGER NOT NULL, `note` TEXT NOT NULL, `provider` TEXT NOT NULL, `policyNumber` TEXT NOT NULL, `insuranceType` TEXT, `renewalEpochDay` INTEGER, `method` TEXT NOT NULL, `chequeFirstNumber` TEXT NOT NULL, `chequeCount` INTEGER, `chequeFromEpochDay` INTEGER, `archived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isIncome",
+            "columnName": "isIncome",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recurrence",
+            "columnName": "recurrence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intervalCount",
+            "columnName": "intervalCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startEpochDay",
+            "columnName": "startEpochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endEpochDay",
+            "columnName": "endEpochDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "installments",
+            "columnName": "installments",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "reminderDaysBefore",
+            "columnName": "reminderDaysBefore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoPay",
+            "columnName": "autoPay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "policyNumber",
+            "columnName": "policyNumber",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "insuranceType",
+            "columnName": "insuranceType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "renewalEpochDay",
+            "columnName": "renewalEpochDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "method",
+            "columnName": "method",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chequeFirstNumber",
+            "columnName": "chequeFirstNumber",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chequeCount",
+            "columnName": "chequeCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "chequeFromEpochDay",
+            "columnName": "chequeFromEpochDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "archived",
+            "columnName": "archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "payment_marks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `paymentId` INTEGER NOT NULL, `dueEpochDay` INTEGER NOT NULL, `paidEpochDay` INTEGER NOT NULL, `amount` REAL NOT NULL, FOREIGN KEY(`paymentId`) REFERENCES `payments`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paymentId",
+            "columnName": "paymentId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dueEpochDay",
+            "columnName": "dueEpochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paidEpochDay",
+            "columnName": "paidEpochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_payment_marks_paymentId_dueEpochDay",
+            "unique": true,
+            "columnNames": [
+              "paymentId",
+              "dueEpochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_payment_marks_paymentId_dueEpochDay` ON `${TABLE_NAME}` (`paymentId`, `dueEpochDay`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "payments",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "paymentId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "payslips",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `jobId` INTEGER NOT NULL, `year` INTEGER NOT NULL, `month` INTEGER NOT NULL, `gross` REAL, `net` REAL, `incomeTax` REAL, `nationalInsurance` REAL, `healthTax` REAL, `pensionEmployee` REAL, `studyFund` REAL, `hoursTotal` REAL, `hours100` REAL, `hours125` REAL, `hours150` REAL, `hours175` REAL, `hours200` REAL, `travel` REAL, `hourlyRate` REAL, `advances` REAL, `netSalary` REAL, `meals` REAL, `otherDeductions` REAL, `bonus` REAL, `employerPension` REAL, `severance` REAL, `pensionableSalary` REAL, `vacationBalance` REAL, `sickBalance` REAL, `filePath` TEXT, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `raw` TEXT, FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jobId",
+            "columnName": "jobId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "month",
+            "columnName": "month",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gross",
+            "columnName": "gross",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "net",
+            "columnName": "net",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "incomeTax",
+            "columnName": "incomeTax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "nationalInsurance",
+            "columnName": "nationalInsurance",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "healthTax",
+            "columnName": "healthTax",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "pensionEmployee",
+            "columnName": "pensionEmployee",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "studyFund",
+            "columnName": "studyFund",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hoursTotal",
+            "columnName": "hoursTotal",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hours100",
+            "columnName": "hours100",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hours125",
+            "columnName": "hours125",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hours150",
+            "columnName": "hours150",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hours175",
+            "columnName": "hours175",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hours200",
+            "columnName": "hours200",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "travel",
+            "columnName": "travel",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "hourlyRate",
+            "columnName": "hourlyRate",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "advances",
+            "columnName": "advances",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "netSalary",
+            "columnName": "netSalary",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "meals",
+            "columnName": "meals",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "otherDeductions",
+            "columnName": "otherDeductions",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "bonus",
+            "columnName": "bonus",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "employerPension",
+            "columnName": "employerPension",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "severance",
+            "columnName": "severance",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "pensionableSalary",
+            "columnName": "pensionableSalary",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "vacationBalance",
+            "columnName": "vacationBalance",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sickBalance",
+            "columnName": "sickBalance",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "filePath",
+            "columnName": "filePath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "raw",
+            "columnName": "raw",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_payslips_jobId",
+            "unique": false,
+            "columnNames": [
+              "jobId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_payslips_jobId` ON `${TABLE_NAME}` (`jobId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "jobs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "jobId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "advances",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `jobId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `amount` REAL NOT NULL, `note` TEXT NOT NULL, FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jobId",
+            "columnName": "jobId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "epochDay",
+            "columnName": "epochDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amount",
+            "columnName": "amount",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_advances_jobId",
+            "unique": false,
+            "columnNames": [
+              "jobId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_advances_jobId` ON `${TABLE_NAME}` (`jobId`)"
+          },
+          {
+            "name": "index_advances_epochDay",
+            "unique": false,
+            "columnNames": [
+              "epochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_advances_epochDay` ON `${TABLE_NAME}` (`epochDay`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "jobs",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "jobId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8b5fd2277bb2cff4d037a5df3872072d')"
+    ]
+  }
+}

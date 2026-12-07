@@ -65,6 +65,7 @@ import androidx.navigation.NavController
 import com.mazan.app.R
 import com.mazan.app.ai.ImportResult
 import com.mazan.app.ai.ParsedPayslip
+import com.mazan.app.ai.SettingChange
 import com.mazan.app.data.AdvanceEntity
 import com.mazan.app.data.JobEntity
 import com.mazan.app.data.PayslipEntity
@@ -264,19 +265,8 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, r: ImportResult, jobs: Li
                 Text(stringResource(R.string.auto_updates), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 changes.forEach { ch ->
                     val on = isNew || ch.key !in plan.excluded
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = !isNew) {
-                            plans[i] = plan.copy(excluded = if (on) plan.excluded + ch.key else plan.excluded - ch.key)
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = on, onCheckedChange = null, enabled = !isNew, modifier = Modifier.padding(8.dp))
-                        val from = ch.fromRes?.let { stringResource(it) } ?: ch.from
-                        val to = ch.toRes?.let { stringResource(it) } ?: ch.to
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(ch.label), style = MaterialTheme.typography.bodyMedium)
-                            Text(ltr("$from → $to"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    ChangeRow(ch, on, enabled = !isNew) {
+                        plans[i] = plan.copy(excluded = if (on) plan.excluded + ch.key else plan.excluded - ch.key)
                     }
                 }
             }
@@ -310,6 +300,23 @@ private fun PayslipsReview(slips: List<ParsedPayslip>, r: ImportResult, jobs: Li
             if (slipsSaved) stringResource(R.string.saved)
             else if (plans.size == 1) stringResource(R.string.save_and_check) else stringResource(R.string.save_all_payslips, plans.size.toString()),
         )
+    }
+}
+
+/** One suggested settings change with its checkbox (the importer review and the payslip check's sheet). */
+@Composable
+fun ChangeRow(ch: SettingChange, on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = enabled, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = on, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(8.dp))
+        val from = ch.fromRes?.let { stringResource(it) } ?: ch.from
+        val to = ch.toRes?.let { stringResource(it) } ?: ch.to
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(ch.label), style = MaterialTheme.typography.bodyMedium)
+            Text(ltr("$from → $to"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

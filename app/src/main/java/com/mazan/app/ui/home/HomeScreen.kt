@@ -18,12 +18,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -58,6 +62,8 @@ import com.mazan.app.data.AppSettings
 import com.mazan.app.data.DueItem
 import com.mazan.app.data.JobEntity
 import com.mazan.app.data.MonthReport
+import com.mazan.app.data.PaycheckInfo
+import com.mazan.app.data.Payday
 import com.mazan.app.data.ShiftEntity
 import com.mazan.app.domain.IL_ZONE
 import com.mazan.app.domain.PayType
@@ -70,7 +76,10 @@ import com.mazan.app.ui.components.MiniStat
 import com.mazan.app.ui.components.SectionCard
 import com.mazan.app.ui.components.StatRow
 import com.mazan.app.ui.components.appViewModel
+import com.mazan.app.ui.components.diffColor
+import com.mazan.app.ui.components.signedMoney
 import com.mazan.app.ui.formatDayShort
+import com.mazan.app.ui.formatMonthName
 import com.mazan.app.ui.formatHm
 import com.mazan.app.ui.formatMoney
 import com.mazan.app.ui.label
@@ -95,6 +104,8 @@ data class HomeState(
     val upcoming: List<DueItem>,
     val monthDues: List<DueItem>,
     val payments: List<com.mazan.app.data.PaymentEntity> = emptyList(),
+    /** Last month: its paycheck usually arrives this month. */
+    val prev: MonthReport? = null,
 )
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
@@ -103,13 +114,14 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private val today = LocalDate.now(IL_ZONE)
 
     val state: StateFlow<HomeState?> = combine(
-        repo.monthReport(month, ticker(60_000)),
+        combine(repo.monthReport(month, ticker(60_000)), repo.monthReport(month.minusMonths(1), ticker(600_000))) { a, b -> a to b },
         repo.runningShifts,
         repo.payments,
         repo.marks,
         repo.settings,
-    ) { report, running, payments, marks, settings ->
+    ) { (report, prev), running, payments, marks, settings ->
         HomeState(
+            prev = prev,
             settings = settings,
             report = report,
             running = running,
@@ -119,6 +131,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             payments = payments,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Opens the Pay tab at [m]. */
+    fun showPayMonth(m: YearMonth) { c.payMonth.value = m }
 
     fun clockIn(jobId: Long) = viewModelScope.launch { repo.clockIn(jobId) }
     fun clockOut(id: Long) = viewModelScope.launch { repo.clockOut(id) }
@@ -158,6 +173,15 @@ fun HomeScreen(nav: NavController) {
         }
 
         ClockCard(s, vm, nav)
+        PaycheckCard(
+            s,
+            onOpen = { pc ->
+                val single = pc.lines.singleOrNull()?.slipId
+                if (pc.complete && single != null) nav.navigate(Routes.payslipCheck(single))
+                else { vm.showPayMonth(pc.month); nav.navigateTab("pay") }
+            },
+            onScan = { nav.navigate("import") },
+        )
         MonthCard(s) { nav.navigateTab("pay") }
         CashflowCard(s)
         UpcomingCard(s, onToggle = vm::togglePaid, onAll = { nav.navigateTab("payments") }, onOpen = { nav.navigate(Routes.payment(it.payment.id)) })
@@ -236,6 +260,66 @@ private fun ClockCard(s: HomeState, vm: HomeViewModel, nav: NavController) {
     }
 }
 
+/** Last month's paycheck: the app's estimate until the payslip is in, then the payslip's figure and the difference. */
+@Composable
+private fun PaycheckCard(s: HomeState, onOpen: (PaycheckInfo) -> Unit, onScan: () -> Unit) {
+    val prev = s.prev ?: return
+    val pc = prev.paycheck
+    if (pc.lines.isEmpty()) return
+    val today = LocalDate.now(IL_ZONE)
+    val main = prev.jobById[s.settings.primaryJobId]?.takeIf { it.id in prev.results }
+        ?: prev.results.keys.firstNotNullOfOrNull { prev.jobById[it] }
+    SectionCard(title = stringResource(R.string.paycheck_title, formatMonthName(pc.month)), onClick = { onOpen(pc) }) {
+        main?.let { job ->
+            val date = Payday.dateFor(job, pc.month)
+            Text(
+                if (date.isAfter(today)) stringResource(R.string.paycheck_on, formatDayShort(date)) else stringResource(R.string.paycheck_was, formatDayShort(date)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (pc.complete) {
+            BigNumber(stringResource(R.string.paycheck_actual), formatMoney(pc.actualTotal))
+            Spacer(Modifier.height(8.dp))
+            StatRow(stringResource(R.string.app_estimate), formatMoney(pc.estimateTotal))
+            StatRow(stringResource(R.string.difference), signedMoney(pc.difference), valueColor = diffColor(pc.difference))
+        } else {
+            BigNumber(stringResource(R.string.paycheck_estimate), formatMoney(pc.actualTotal))
+        }
+        if (pc.lines.size > 1) {
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            pc.lines.forEach { line ->
+                val job = prev.jobById[line.jobId]
+                StatRow(
+                    (job?.name ?: "") + " · " + stringResource(if (line.fromPayslip) R.string.from_payslip_short else R.string.estimate_short),
+                    formatMoney(line.amount),
+                )
+            }
+        }
+        if (pc.complete) {
+            Spacer(Modifier.height(6.dp))
+            AssistChip(
+                onClick = { onOpen(pc) },
+                label = { Text(if (pc.issues > 0) stringResource(R.string.payslip_issues, pc.issues) else stringResource(R.string.payslip_ok)) },
+                leadingIcon = {
+                    Icon(
+                        if (pc.issues > 0) Icons.Default.WarningAmber else Icons.Default.CheckCircle, null,
+                        tint = if (pc.issues > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
+                },
+            )
+        } else {
+            Text(
+                stringResource(R.string.waiting_payslip), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+            )
+            FilledTonalButton(onClick = onScan, modifier = Modifier.padding(top = 8.dp)) {
+                Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.scan_payslip))
+            }
+        }
+    }
+}
+
 @Composable
 private fun MonthCard(s: HomeState, onClick: () -> Unit) {
     val c = s.report.combined
@@ -266,10 +350,16 @@ private fun CashflowCard(s: HomeState) {
     if (bills.isEmpty() && otherIncome == 0.0) return
     val billsTotal = bills.sumOf { it.effectiveAmount }
     val paid = bills.filter { it.paid }.sumOf { it.effectiveAmount }
-    val income = s.report.combined.net + otherIncome
+    // The money that actually arrives this month: last month's paycheck for jobs paid on the following month.
+    val (fromPrev, fromCur) = Payday.incomeIn(s.prev, s.report)
+    val income = fromPrev + fromCur + otherIncome
     val left = income - billsTotal
     SectionCard(title = stringResource(R.string.cashflow_month)) {
         StatRow(stringResource(R.string.expected_income), formatMoney(income))
+        if (fromPrev > 0) StatRow(
+            stringResource(R.string.salary_of, formatMonthName(s.report.month.minusMonths(1))), formatMoney(fromPrev),
+            modifier = Modifier.padding(start = 12.dp),
+        )
         StatRow(stringResource(R.string.bills_and_dues), formatMoney(-(billsTotal)))
         StatRow(
             stringResource(R.string.left_after_bills), formatMoney(left), strong = true,

@@ -1,5 +1,6 @@
 package com.mazan.app.ui.payments
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -93,6 +97,7 @@ fun PaymentEditorScreen(id: Long, insurance: Boolean, onDone: () -> Unit) {
     var chequeFrom by remember { mutableStateOf<LocalDate?>(null) }
     var archived by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(id) {
         if (id != 0L) vm.load(id)?.let { p ->
@@ -198,11 +203,28 @@ fun PaymentEditorScreen(id: Long, insurance: Boolean, onDone: () -> Unit) {
             TextInput(note, { note = it }, stringResource(R.string.note), singleLine = false)
             if (original != null) SwitchRow(stringResource(R.string.archive), archived, { archived = it }, subtitle = stringResource(R.string.archive_payment_hint))
             Button(onClick = { vm.save(build(), onDone) }, enabled = valid, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
+            if (original != null) OutlinedButton(
+                onClick = { confirmDelete = true },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            ) {
+                Icon(Icons.Default.Delete, null); Spacer(Modifier.width(6.dp))
+                Text(stringResource(if (original?.category == PaymentCategory.INSURANCE) R.string.delete_policy else R.string.delete_payment))
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
     if (confirmDelete) ConfirmDialog(
         stringResource(R.string.delete_payment_q), stringResource(R.string.delete_payment_text), stringResource(R.string.delete),
-        onConfirm = { original?.let { vm.delete(it, onDone) } }, onDismiss = { confirmDelete = false },
+        onConfirm = {
+            original?.let {
+                vm.delete(it) {
+                    android.widget.Toast.makeText(context, context.getString(R.string.deleted), android.widget.Toast.LENGTH_SHORT).show()
+                    onDone()
+                }
+            }
+        },
+        onDismiss = { confirmDelete = false },
     )
 }

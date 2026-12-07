@@ -20,7 +20,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
     @Test
-    fun migrate1to4_keepsData() = runBlocking {
+    fun migrate1to6_keepsData() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
@@ -38,6 +38,7 @@ class MigrationTest {
         schema.getValue("setupQueries").jsonArray.forEach { raw.execSQL(it.jsonPrimitive.content) }
         raw.execSQL("INSERT INTO jobs (id, name, employer, colorIndex, payType, hourlyRate, monthlySalary, globalOvertimeHours, globalOvertimePay, workWeek, customDailyHours, weeklyOvertime, restDayPay, nightBonusPct, travelPerDay, travelMonthlyCap, startEpochDay, pensionEnabled, pensionEmployeePct, pensionProvider, studyFundEnabled, studyFundEmployeePct, studyFundProvider, taxMode, secondaryTaxRatePct, paydayOfMonth, defaultBreakMinutes, archived, createdAt) VALUES (1, 'Cafe', '', 0, 'MONTHLY', 0, 6000, 0, 0, 'FIVE', NULL, 1, 1, 0, 0, 0, 20000, 1, 6, '', 0, 2.5, '', 'PRIMARY', 47, 9, 0, 0, 0)")
         raw.execSQL("INSERT INTO payments (id, title, amount, category, isIncome, recurrence, intervalCount, startEpochDay, endEpochDay, installments, reminderDaysBefore, autoPay, note, provider, policyNumber, insuranceType, renewalEpochDay, archived, createdAt) VALUES (1, 'Phone', 40, 'PHONE_INTERNET', 0, 'MONTHLY', 1, 20000, NULL, NULL, 1, 1, '', '', '', NULL, NULL, 0, 0)")
+        raw.execSQL("INSERT INTO payment_marks (id, paymentId, dueEpochDay, paidEpochDay, amount) VALUES (1, 1, 20030, 20030, 40)")
         raw.execSQL("INSERT INTO payslips (id, jobId, year, month, net, notes, createdAt) VALUES (1, 1, 2026, 11, 5000, '', 0)")
         raw.version = 1
         raw.close()
@@ -61,11 +62,16 @@ class MigrationTest {
         assertNull(slip.advances)
         assertNull(slip.meals)
         assertNull(slip.vacationBalance)
-        db.payslips().upsert(slip.copy(meals = 405.0, netSalary = 8019.0, sickBalance = 14.8))
+        assertNull(slip.raw)
+        db.payslips().upsert(slip.copy(meals = 405.0, netSalary = 8019.0, sickBalance = 14.8, raw = "{\"net\":5000.0}"))
         val slip2 = db.payslips().get(1)!!
         assertEquals(405.0, slip2.meals!!, 0.0)
         assertEquals(8019.0, slip2.netSalary!!, 0.0)
         assertEquals(14.8, slip2.sickBalance!!, 0.0)
+        assertEquals(5000.0, PayslipStore.toParsed(slip2).net!!, 0.0)
+        assertEquals(listOf(false), db.payments().marks().map { it.unpaid })
+        db.payments().mark(db.payments().marks().first().copy(unpaid = true))
+        assertEquals(listOf(true), db.payments().marks().map { it.unpaid })
         val old = db.payments().get(1)!!
         assertEquals(PayMethod.OTHER, old.method)
         assertNull(old.chequeCount)
