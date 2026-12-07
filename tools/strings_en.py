@@ -565,4 +565,7 @@ S = {
 "old_payslip_banner": "This payslip was saved by an older version of the app. Scanning it again fills in the new details (meals, bonus, balances and more).",
 "rescanned": "Payslip updated",
 "apply_n": "Apply %1$s changes",
+"delete_payment": "Delete payment",
+"delete_policy": "Delete policy",
+"deleted": "Deleted",
 }

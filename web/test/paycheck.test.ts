@@ -98,3 +98,15 @@ describe('saved payslips', () => {
     expect(pickRescanned([], 2026, 10)).toBeNull()
   })
 })
+
+describe('paid marks', () => {
+  it('a standing order can be unticked and ticked again', async () => {
+    const { dueItems } = await import('../src/report')
+    const { newPayment } = await import('../src/model')
+    const pay = newPayment({ id: 1, title: 'x', amount: 100, autoPay: true, method: 'STANDING_ORDER', startEpochDay: dayOf(2026, 10, 1) })
+    const d = normalize({ payments: [pay] })
+    const at = (marks: any[]) => dueItems({ ...d, marks }, dayOf(2026, 10, 1), dayOf(2026, 10, 31), dayOf(2026, 11, 5))[0]
+    expect(at([]).paid).toBe(true); expect(at([]).auto).toBe(true)
+    expect(at([{ id: 1, paymentId: 1, dueEpochDay: dayOf(2026, 10, 1), paidEpochDay: 0, amount: 100, unpaid: true }]).paid).toBe(false)
+  })
+})

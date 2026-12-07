@@ -209,7 +209,7 @@ export function DueRow({ item, today, showDate }: { item: DueItem; today: Day; s
   const sub = [when, item.payment.autoPay ? t('auto_pay_short') : '', chq, showDate && overdue ? t('overdue') : ''].filter(Boolean).join(' · ')
   return (
     <div class="item" role="button" tabIndex={0} onClick={() => nav('payment-' + item.payment.id)}>
-      <CheckBox on={item.paid} label={t('paid')} onToggle={() => setPaid(item.payment, item.date, !item.paid)} />
+      <CheckBox on={item.paid} label={t('paid')} onToggle={() => setPaid(item.payment, item.date, !item.paid, item.auto)} />
       <div class="main">
         <span class="t" style={{ fontWeight: item.paid ? 400 : 500 }}>{item.payment.title}</span>
         <span class="s" style={overdue ? { color: 'var(--err)' } : undefined}>{sub}{item.needsCheque && !item.paid && <> · <span style={{ color: 'var(--warn, var(--err))' }}>{t('cheque_missing')}</span></>}</span>

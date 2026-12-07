@@ -138,7 +138,8 @@ export const paymentRule = (p: Payment): RecurrenceRule => ({
   recurrence: p.recurrence, interval: p.intervalCount, start: p.startEpochDay, end: p.endEpochDay, installments: p.installments,
 })
 
-export interface PaymentMark { id: number; paymentId: number; dueEpochDay: number; paidEpochDay: number; amount: number }
+/** A payment marked by hand: paid, or (unpaid = true) NOT paid although it would count as paid automatically. */
+export interface PaymentMark { id: number; paymentId: number; dueEpochDay: number; paidEpochDay: number; amount: number; unpaid?: boolean }
 
 export interface Payslip extends PayslipValues {
   id: number

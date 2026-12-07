@@ -39,6 +39,7 @@ export function PaymentEdit({ id, policy }: { id: number | null; policy?: boolea
     chequeFromEpochDay: p.method === 'CHEQUE' ? p.chequeFromEpochDay ?? p.startEpochDay : null,
   })
   const save = () => { if (!valid) return; savePayment(build()); toast(t('saved')); back() }
+  const askDelete = () => existing && confirm({ title: t('delete_payment_q'), text: t('delete_payment_text'), ok: t('delete'), danger: true, onOk: () => { deletePayment(existing.id); toast(t('deleted')); back() } })
   const intervalLabel = p.recurrence === 'WEEKLY' ? t('every_how_many_weeks') : p.recurrence === 'YEARLY' ? t('every_how_many_years') : t('every_how_many_months')
   const instTotal = p.recurrence === 'INSTALLMENTS' && amt ? amt * Math.max(1, parseNum(inst) ?? 1) : 0
 
@@ -46,7 +47,7 @@ export function PaymentEdit({ id, policy }: { id: number | null; policy?: boolea
     <Page sub>
       <TopBar title={existing ? t('edit_payment') : isIns ? t('add_policy') : t('add_payment')} actions={existing && <>
         <button class="icon-btn" aria-label={t('calendar_one')} onClick={() => exportCalendar(d, build())}><CalendarPlus /></button>
-        <button class="icon-btn" aria-label={t('delete')} onClick={() => confirm({ title: t('delete_payment_q'), text: t('delete_payment_text'), ok: t('delete'), danger: true, onOk: () => { deletePayment(existing.id); back() } })}><Trash2 /></button>
+        <button class="icon-btn" aria-label={t('delete')} onClick={askDelete}><Trash2 /></button>
       </>} />
       <div class="form">
         <Field label={t('title')} value={p.title} onValue={(v) => set({ title: v })} hint={isIns ? t('policy_title_hint') : undefined} />
@@ -84,6 +85,7 @@ export function PaymentEdit({ id, policy }: { id: number | null; policy?: boolea
         {p.method !== 'CHEQUE' && <Toggle label={t('auto_pay')} sub={t('auto_pay_hint')} on={p.autoPay} onToggle={(v) => set({ autoPay: v })} />}
         <Area label={t('note')} value={p.note} onValue={(v) => set({ note: v })} rows={2} />
         {existing && <Toggle label={t('archive')} sub={t('archive_payment_hint')} on={p.archived} onToggle={(v) => set({ archived: v })} />}
+        {existing && <button class="btn danger" onClick={askDelete}><Trash2 />{isIns ? t('delete_policy') : t('delete_payment')}</button>}
       </div>
       <SaveBar><button class="btn wide" disabled={!valid} onClick={save}>{t('save')}</button></SaveBar>
       {dialog}

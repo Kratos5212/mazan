@@ -143,10 +143,12 @@ export function addPayments(list: Payment[]) {
     return { ...d, payments: [...d.payments, ...list.map((p) => ({ ...p, id: id++ }))] }
   })
 }
-export function setPaid(payment: Payment, due: Day, paid: boolean) {
+/** [auto]: the occurrence counts as paid by itself; unticking it then stores an "not paid" mark. */
+export function setPaid(payment: Payment, due: Day, paid: boolean, auto = false) {
   update((d) => {
     const marks = d.marks.filter((m) => !(m.paymentId === payment.id && m.dueEpochDay === due))
-    if (paid) marks.push({ id: nextId(d.marks), paymentId: payment.id, dueEpochDay: due, paidEpochDay: today(), amount: payment.amount } as PaymentMark)
+    if (paid && !auto) marks.push({ id: nextId(d.marks), paymentId: payment.id, dueEpochDay: due, paidEpochDay: today(), amount: payment.amount } as PaymentMark)
+    if (!paid && auto) marks.push({ id: nextId(d.marks), paymentId: payment.id, dueEpochDay: due, paidEpochDay: today(), amount: payment.amount, unpaid: true } as PaymentMark)
     return { ...d, marks }
   })
 }

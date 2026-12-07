@@ -130,6 +130,8 @@ export function computeReport(d: Data, month: YM, now: number): MonthReport {
 
 export interface DueItem {
   payment: Payment; date: Day; paid: boolean; mark: PaymentMark | null; amount: number
+  /** Counts as paid by itself (standing order, credit card or a cheque, once the date has passed). */
+  auto: boolean
   /** Cheque number for this occurrence ('' = covered by a cheque whose number isn't known), null = not a cheque. */
   cheque: string | null
   /** Paid by cheques, but no cheque was handed over for this date yet. */
@@ -183,9 +185,10 @@ export function dueItems(d: Data, from: Day, to: Day, today: Day = todayFn()): D
       const mark = marks.get(`${p.id}:${date}`) ?? null
       const isCheque = p.method === 'CHEQUE'
       const covered = isCheque && chequeCovered(p, date)
+      const auto = (p.autoPay || covered) && date <= today
       out.push({
-        payment: p, date, mark, amount: mark?.amount ?? p.amount,
-        paid: mark !== null || ((p.autoPay || covered) && date <= today),
+        payment: p, date, mark, amount: mark && !mark.unpaid ? mark.amount : p.amount, auto,
+        paid: mark ? !mark.unpaid : auto,
         cheque: covered ? chequeNumber(p.chequeFirstNumber, chequeIndex(p, date)) ?? '' : null,
         needsCheque: isCheque && !covered,
       })
