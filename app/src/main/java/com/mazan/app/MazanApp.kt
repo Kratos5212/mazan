@@ -19,7 +19,8 @@ class AppContainer(app: Application) {
     val db = AppDatabase.create(app)
     val settings = SettingsRepository(app)
     val repository = Repository(db, settings)
-    val gemini = GeminiClient()
+    val gemini = GeminiClient(app.getSharedPreferences("gemini", android.content.Context.MODE_PRIVATE))
+    val aiCache = com.mazan.app.ai.AiCache(java.io.File(app.filesDir, "ai_cache.json"))
     /** Files shared into the app (or picked) waiting for the import screen. */
     val pendingImports = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
 }

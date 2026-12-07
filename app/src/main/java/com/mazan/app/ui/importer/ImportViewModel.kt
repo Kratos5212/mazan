@@ -1,12 +1,18 @@
 package com.mazan.app.ui.importer
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mazan.app.AppContainer
 import com.mazan.app.R
 import com.mazan.app.ai.AiException
+import com.mazan.app.ai.AiCache
+import com.mazan.app.ai.AiPolicy
+import com.mazan.app.ai.Attachment
 import com.mazan.app.ai.BackupUnknownException
 import com.mazan.app.ai.ShiftBackup
 import com.mazan.app.ai.GeminiClient
@@ -66,6 +72,13 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
         if (pending.isNotEmpty()) { files.value = pending; c.pendingImports.value = emptyList() }
     }
 
+    /** No network (or one that can't reach the internet): don't send anything, nothing is charged. */
+    private fun isOnline(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     fun add(uris: List<Uri>) { files.value = (files.value + uris).distinct().take(MAX_FILES); ui.value = ImportUi.Idle }
     fun remove(uri: Uri) { files.value = files.value - uri }
     fun reset() { files.value = emptyList(); ui.value = ImportUi.Idle; shiftsSaved.value = false; paymentsSaved.value = false }
@@ -83,46 +96,72 @@ class ImportViewModel(private val c: AppContainer) : ViewModel() {
             val ctx = ImportContext(LocalDate.now(IL_ZONE), s.displayName, jobs.value.filter { !it.archived }.map { it.name })
             val results = mutableListOf<ImportResult>()
             val failures = mutableListOf<Pair<Int, Throwable>>()
+            var mainOutForToday = false
+            var stopWith: Throwable? = null
             list.forEachIndexed { i, uri ->
+                stopWith?.let { failures += (i + 1) to it; return@forEachIndexed }
                 ui.value = ImportUi.Working(i + 1, list.size)
+                val raw = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: ByteArray(0)
                 var backupText: String? = null
                 if (!isDocument(context, uri)) {
                     val name = fileName(context, uri)
-                    val read = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                            ShiftBackup.parse(bytes, name, context.cacheDir) to ShiftBackup.textOf(bytes)
-                        }.getOrNull()
-                    }
-                    val shifts = read?.first
+                    val shifts = withContext(Dispatchers.IO) { runCatching { ShiftBackup.parse(raw, name, context.cacheDir) }.getOrNull() }
                     if (shifts != null) {
                         results += ImportResult("shift_backup", context.getString(R.string.backup_found_shifts, shifts.size.toString()), shifts = shifts)
                         return@forEachIndexed
                     }
-                    backupText = read?.second?.take(400_000)
+                    backupText = ShiftBackup.textOf(raw)?.take(400_000)
                     if (backupText == null || s.geminiKey.isBlank()) { failures += (i + 1) to BackupUnknownException(name); return@forEachIndexed }
-                    ui.value = ImportUi.Working(i + 1, list.size, fallback = true)
                 }
-                var attempt = 0
+                // Same file read before: use that answer, no request.
+                val cacheKey = AiCache.key(raw)
+                withContext(Dispatchers.IO) { c.aiCache.get(cacheKey) }?.let { results += it; return@forEachIndexed }
+                if (backupText != null) ui.value = ImportUi.Working(i + 1, list.size, fallback = true)
+
+                var usingBackup = mainOutForToday && s.geminiModel != AiPolicy.BACKUP_MODEL
+                var retries = 0
+                var original: AiException? = null
+                var att: Attachment? = null
                 while (true) {
+                    if (!isOnline(context)) { failures += (i + 1) to AiException(AiException.Kind.NETWORK, "offline"); break }
+                    val model = if (usingBackup) AiPolicy.BACKUP_MODEL else s.geminiModel
+                    val t0 = SystemClock.elapsedRealtime()
                     val res = runCatching {
-                        if (backupText != null) c.gemini.analyze(s.geminiKey, s.geminiModel, emptyList(), ctx, backupText)
+                        if (backupText != null) c.gemini.analyze(s.geminiKey, model, emptyList(), ctx, backupText)
                         else {
-                            val att = withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }
-                            c.gemini.analyze(s.geminiKey, s.geminiModel, listOf(att), ctx)
+                            val a = att ?: withContext(Dispatchers.IO) { GeminiClient.load(context, uri) }.also { att = it }
+                            c.gemini.analyze(s.geminiKey, model, listOf(a), ctx)
                         }
                     }
+                    val elapsed = SystemClock.elapsedRealtime() - t0
                     val err = res.exceptionOrNull()
-                    if (err == null) { results += res.getOrThrow(); break }
-                    if (err is AiException && err.kind == AiException.Kind.QUOTA && attempt < 3) { attempt++; delay(20_000); continue }
-                    failures += (i + 1) to err
-                    break
+                    if (err == null) {
+                        val r = res.getOrThrow()
+                        withContext(Dispatchers.IO) { c.aiCache.put(cacheKey, r) }
+                        results += if (usingBackup) r.copy(summary = (r.summary + " " + context.getString(R.string.ai_used_backup_model)).trim()) else r
+                        break
+                    }
+                    if (err !is AiException) { failures += (i + 1) to err; break }
+                    // The backup model doesn't exist (anymore): report what went wrong with the main one.
+                    if (usingBackup && err.code == 404 && original != null) { failures += (i + 1) to original; break }
+                    when (val step = AiPolicy.nextStep(err.kind, retries, usingBackup, elapsed, err.retryDelayMs, mainOutForToday, s.geminiModel != AiPolicy.BACKUP_MODEL)) {
+                        is AiPolicy.Step.Retry -> { retries++; delay(step.delayMs) }
+                        AiPolicy.Step.SwitchToBackup -> {
+                            if (err.kind == AiException.Kind.QUOTA_DAY) mainOutForToday = true
+                            original = err; usingBackup = true; retries = 0
+                        }
+                        is AiPolicy.Step.Fail -> {
+                            failures += (i + 1) to (if (step.kind == err.kind) err else AiException(step.kind, err.message ?: "", err.code))
+                            break
+                        }
+                    }
                 }
-                // A bad key or no network will fail every file the same way: stop early.
-                val last = failures.lastOrNull()?.second
-                if (last is AiException && last.kind in setOf(AiException.Kind.BAD_KEY, AiException.Kind.NO_KEY, AiException.Kind.NETWORK) && results.isEmpty()) {
+                // A bad key, no network, no quota left or a dropped connection will fail the rest the same way: stop.
+                val last = failures.lastOrNull()?.takeIf { it.first == i + 1 }?.second as? AiException ?: return@forEachIndexed
+                if (last.kind in setOf(AiException.Kind.BAD_KEY, AiException.Kind.NO_KEY, AiException.Kind.NETWORK) && results.isEmpty()) {
                     ui.value = ImportUi.Error(last); return@launch
                 }
+                if (last.kind in setOf(AiException.Kind.BAD_KEY, AiException.Kind.NO_KEY, AiException.Kind.QUOTA_DAY, AiException.Kind.DROPPED)) stopWith = last
             }
             ui.value = if (results.isEmpty()) ImportUi.Error(failures.firstOrNull()?.second ?: AiException(AiException.Kind.OTHER, "?"))
             else ImportUi.Review(ImportLogic.merge(results), failures)

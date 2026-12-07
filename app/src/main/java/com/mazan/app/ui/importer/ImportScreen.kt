@@ -1,5 +1,7 @@
 package com.mazan.app.ui.importer
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -154,6 +156,9 @@ fun ImportScreen(nav: NavController) {
                     }
                     if (u is ImportUi.Error) Banner(aiErrorText(u.error), BannerKind.ERROR)
                     if (u is ImportUi.Working) {
+                        // A locked screen can cut the connection mid-request (and Google may still charge it).
+                        val view = LocalView.current
+                        DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(12.dp))
@@ -162,6 +167,7 @@ fun ImportScreen(nav: NavController) {
                                 else if (u.total > 1) stringResource(R.string.analyzing_n, u.index.toString(), u.total.toString()) else stringResource(R.string.analyzing),
                             )
                         }
+                        Text(stringResource(R.string.ai_keep_open), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         // Backups are read on the phone: no key needed when no file is an image or PDF.
                         val needsKey = remember(files) { files.any { ImportViewModel.isDocument(context, it) } }

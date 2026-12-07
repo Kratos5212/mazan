@@ -26,8 +26,9 @@ import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
-class AiException(val kind: Kind, message: String) : Exception(message) {
-    enum class Kind { NO_KEY, BAD_KEY, QUOTA, NETWORK, PARSE, TOO_LARGE, OTHER }
+class AiException(val kind: Kind, message: String, val code: Int = 0, val retryDelayMs: Long? = null) : Exception(message) {
+    /** BUSY: Google overloaded (free to retry). QUOTA_DAY: daily free quota used up. DROPPED: connection lost mid-request. */
+    enum class Kind { NO_KEY, BAD_KEY, QUOTA, QUOTA_DAY, BUSY, NETWORK, DROPPED, PARSE, TOO_LARGE, OTHER }
 }
 
 /** A document prepared for upload: bytes + MIME type. */
@@ -37,7 +38,10 @@ class Attachment(val mime: String, val bytes: ByteArray)
  * Reads payslips, schedules and bills with Google's Gemini API (free tier, the user's own key
  * from aistudio.google.com). Nothing is sent unless the user picks a file and taps "Analyze".
  */
-class GeminiClient {
+class GeminiClient(private val prefs: android.content.SharedPreferences? = null) {
+    /** Models that refuse thinkingConfig (remembered so the extra request happens only once). */
+    private val noThinking: MutableSet<String> = prefs?.getStringSet("no_thinking", emptySet()).orEmpty().toMutableSet()
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
@@ -85,17 +89,32 @@ class GeminiClient {
                         }
                     })
                 }
-                putJsonObject("generationConfig") {
-                    put("temperature", 0.0)
-                    put("responseMimeType", "application/json")
-                }
             }
-            val req = Request.Builder()
-                .url("$base/models/${model.ifBlank { "gemini-flash-latest" }}:generateContent")
-                .header("x-goog-api-key", key)
-                .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            val body = execute(req)
+            val name = model.ifBlank { "gemini-flash-latest" }
+            fun request(thinking: Boolean): Request {
+                val full = buildJsonObject {
+                    payload.forEach { (k, v) -> put(k, v) }
+                    putJsonObject("generationConfig") {
+                        put("temperature", 0.0)
+                        put("responseMimeType", "application/json")
+                        // No "thinking": answers come faster (fewer dropped connections) and use fewer tokens.
+                        if (thinking) putJsonObject("thinkingConfig") { put("thinkingBudget", 0) }
+                    }
+                }
+                return Request.Builder()
+                    .url("$base/models/$name:generateContent")
+                    .header("x-goog-api-key", key)
+                    .post(full.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+            }
+            val body = try {
+                execute(request(thinking = name !in noThinking))
+            } catch (e: AiException) {
+                if (e.code != 400 || !e.message.orEmpty().contains("thinking", ignoreCase = true) || name in noThinking) throw e
+                noThinking += name
+                prefs?.edit()?.putStringSet("no_thinking", noThinking.toSet())?.apply()
+                execute(request(thinking = false))
+            }
             val text = runCatching {
                 val root = json.parseToJsonElement(body).jsonObject
                 root["candidates"]!!.jsonArray[0].jsonObject["content"]!!.jsonObject["parts"]!!.jsonArray
@@ -120,17 +139,11 @@ class GeminiClient {
         resp.use {
             val body = it.body?.string().orEmpty()
             if (!it.isSuccessful) {
-                val kind = when (it.code) {
-                    400 -> if ("API_KEY" in body || "API key" in body) AiException.Kind.BAD_KEY else AiException.Kind.OTHER
-                    401, 403 -> AiException.Kind.BAD_KEY
-                    429 -> AiException.Kind.QUOTA
-                    413 -> AiException.Kind.TOO_LARGE
-                    else -> AiException.Kind.OTHER
-                }
+                val (kind, delay) = AiPolicy.classify(it.code, body)
                 val msg = runCatching {
                     json.parseToJsonElement(body).jsonObject["error"]!!.jsonObject["message"]!!.jsonPrimitive.content
                 }.getOrDefault("HTTP ${it.code}")
-                throw AiException(kind, msg)
+                throw AiException(kind, msg, it.code, delay)
             }
             return body
         }
