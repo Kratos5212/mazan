@@ -28,6 +28,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +42,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.mazan.app.AppContainer
 import com.mazan.app.R
+import com.mazan.app.data.DayOffEntity
 import com.mazan.app.data.MonthReport
+import com.mazan.app.data.WorkDays
 import com.mazan.app.data.ShiftEntity
 import com.mazan.app.domain.IL_ZONE
 import com.mazan.app.domain.PayType
@@ -68,13 +72,27 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MonthViewModel(c: AppContainer) : ViewModel() {
+class MonthViewModel(private val c: AppContainer) : ViewModel() {
     val month = MutableStateFlow(YearMonth.now(IL_ZONE))
     val report: StateFlow<MonthReport?> = month.flatMapLatest { c.repository.monthReport(it, ticker(60_000)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val dayOffs: StateFlow<List<DayOffEntity>> = c.repository.dayOffs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val firstShiftDays: StateFlow<Map<Long, LocalDate>> = c.repository.firstShiftDays.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val settings = c.repository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        // Home's "fill in" opens this tab at a given month.
+        viewModelScope.launch { c.shiftsMonth.collect { m -> if (m != null) { month.value = m; c.shiftsMonth.value = null } } }
+    }
+
+    suspend fun lastWork(jobId: Long) = c.repository.lastWorkShiftFor(jobId)
+    fun repeat(s: ShiftEntity, day: LocalDate, jobId: Long) = viewModelScope.launch { c.repository.saveShift(WorkDays.repeatOn(s, day).copy(jobId = jobId)) }
+    fun setOff(jobId: Long, day: LocalDate, off: Boolean) = viewModelScope.launch { c.repository.setDayOff(jobId, day, off) }
 }
 
 @Composable
@@ -82,7 +100,23 @@ fun ShiftsScreen(nav: NavController) {
     val vm = appViewModel { MonthViewModel(it) }
     val month by vm.month.collectAsStateWithLifecycle()
     val report by vm.report.collectAsStateWithLifecycle()
+    val dayOffs by vm.dayOffs.collectAsStateWithLifecycle()
+    val firstShiftDays by vm.firstShiftDays.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var jobFilter by rememberSaveable { mutableStateOf(0L) }
+    val context = LocalContext.current
+    val filledMsg = stringResource(R.string.filled_day)
+    val offMsg = stringResource(R.string.marked_off)
+    val actions = remember(vm) {
+        DayActions(
+            lastWork = vm::lastWork,
+            repeat = { s, d, j -> vm.repeat(s, d, j); android.widget.Toast.makeText(context, filledMsg, android.widget.Toast.LENGTH_SHORT).show() },
+            setOff = { j, d, off -> vm.setOff(j, d, off); if (off) android.widget.Toast.makeText(context, offMsg, android.widget.Toast.LENGTH_SHORT).show() },
+            newShift = { j, d, k -> nav.navigate(Routes.shift(date = d.toString(), jobId = j, kind = k?.name ?: "")) },
+            openShift = { nav.navigate(Routes.shift(it)) },
+            scan = { nav.navigate("import") },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -125,6 +159,13 @@ fun ShiftsScreen(nav: NavController) {
                     MiniStat(stringResource(R.string.work_days), results.sumOf { it.workDays }.toString(), Modifier.weight(1f))
                     MiniStat(stringResource(R.string.gross), formatMoney(results.sumOf { it.gross }), Modifier.weight(1.3f))
                 }
+            }
+            if (r.jobs.any { !it.archived }) item(key = "calendar") {
+                val today = LocalDate.now(IL_ZONE)
+                val days = remember(r, dayOffs, firstShiftDays, jobFilter) {
+                    WorkDays.monthDays(r, dayOffs, WorkDays.firstRecords(firstShiftDays, dayOffs), jobFilter, today)
+                }
+                WorkCalendar(days, today, r.jobs, jobFilter, settings?.primaryJobId ?: 0L, actions)
             }
             if (shifts.isEmpty()) item {
                 EmptyState(Icons.Default.AccessTime, stringResource(R.string.no_shifts_title), stringResource(R.string.no_shifts_body))

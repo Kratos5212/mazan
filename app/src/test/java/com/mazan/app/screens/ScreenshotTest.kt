@@ -23,6 +23,12 @@ import com.mazan.app.domain.TaxMode
 import com.mazan.app.ui.Routes
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import com.mazan.app.data.WorkDays
+import com.mazan.app.domain.ShiftKind
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -96,6 +102,50 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("$out/$name.png")
+    }
+
+    /** A month with gaps: the calendar shows colours, a day off, a vacation day and the missing days. */
+    @Test fun workCalendar() {
+        val app = ApplicationProvider.getApplicationContext<MazanApp>()
+        runBlocking {
+            val repo = app.container.repository
+            val cafe = repo.saveJob(JobEntity(name = "בית קפה", colorIndex = 0, payType = PayType.HOURLY, hourlyRate = 42.0))
+            app.container.settings.update { it.copy(onboardingDone = true, displayName = "נועה", primaryJobId = cafe) }
+            val today = LocalDate.now(IL_ZONE)
+            val month = YearMonth.from(today)
+            fun ms(d: LocalDate, h: Int, m: Int = 0) = d.atTime(LocalTime.of(h, m)).atZone(IL_ZONE).toInstant().toEpochMilli()
+            for (n in 1 until today.dayOfMonth) {
+                val d = month.atDay(n)
+                val wd = d.dayOfWeek.value % 7
+                when {
+                    n == 10 -> repo.setDayOff(cafe, d, true)
+                    n == 22 -> repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 8), endMillis = ms(d, 16, 36), kind = ShiftKind.VACATION))
+                    n % 9 == 6 -> Unit // missing
+                    wd == 5 -> Unit
+                    wd == 6 -> if (n < 8) repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 9), endMillis = ms(d, 15)))
+                    n % 4 == 1 -> repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 8), endMillis = ms(d, 19), breakMinutes = 30))
+                    n % 5 == 2 -> repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 10), endMillis = ms(d, 15)))
+                    else -> repo.saveShift(ShiftEntity(jobId = cafe, startMillis = ms(d, 8), endMillis = ms(d, 17), breakMinutes = 30))
+                }
+            }
+        }
+        compose.activityRule.scenario.recreate()
+        shot("17_home_missing")
+        shot("18_work_calendar", "shifts")
+        compose.onNode(androidx.compose.ui.test.hasScrollToKeyAction()).performScrollToKey("calendar")
+        shot("19_work_calendar_grid")
+        shot("21_job_days_off", Routes.job(1))
+        compose.onNode(androidx.compose.ui.test.hasText(app.getString(com.mazan.app.R.string.fixed_days_off))).performScrollTo()
+        shot("21_job_days_off")
+        shot("19b_back_to_shifts", "shifts")
+        val missing = WorkDays.missing(runBlocking {
+            val r = app.container.repository.reportFor(YearMonth.now(IL_ZONE))
+            WorkDays.monthDays(r, app.container.repository.dayOffs.first(), WorkDays.firstRecords(app.container.repository.firstShiftDays.first(), emptyList()), 0L, LocalDate.now(IL_ZONE))
+        })
+        if (missing.isNotEmpty()) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(missing.first().dayOfMonth.toString(), substring = false)).onLast().performClick()
+            shot("20_day_sheet")
+        }
     }
 
     @Test fun onboarding() {

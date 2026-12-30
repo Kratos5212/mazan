@@ -8,16 +8,18 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [JobEntity::class, ShiftEntity::class, PaymentEntity::class, PaymentMarkEntity::class, PayslipEntity::class, AdvanceEntity::class],
-    version = 6,
+    entities = [JobEntity::class, ShiftEntity::class, PaymentEntity::class, PaymentMarkEntity::class, PayslipEntity::class, AdvanceEntity::class, DayOffEntity::class],
+    version = 7,
     exportSchema = true,
 )
+@androidx.room.TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun jobs(): JobDao
     abstract fun shifts(): ShiftDao
     abstract fun payments(): PaymentDao
     abstract fun payslips(): PayslipDao
     abstract fun advances(): AdvanceDao
+    abstract fun dayOffs(): DayOffDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -72,11 +74,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v7: fixed weekly days off per job, and days marked "didn't work". */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `daysOff` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `day_offs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `jobId` INTEGER NOT NULL, " +
+                        "`epochDay` INTEGER NOT NULL, `note` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_day_offs_jobId_epochDay` ON `day_offs` (`jobId`, `epochDay`)")
+            }
+        }
+
         val PAYSLIP_V4_COLUMNS = listOf(
             "netSalary", "meals", "otherDeductions", "bonus", "employerPension", "severance",
             "pensionableSalary", "vacationBalance", "sickBalance",
         )
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
     }
 }

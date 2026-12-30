@@ -25,6 +25,8 @@ class AppContainer(app: Application) {
     val pendingImports = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
     /** A month the Pay tab should show next (set from Home's paycheck card). */
     val payMonth = kotlinx.coroutines.flow.MutableStateFlow<java.time.YearMonth?>(null)
+    /** Month the Shifts tab should open at (set by Home's missing-days banner). */
+    val shiftsMonth = kotlinx.coroutines.flow.MutableStateFlow<java.time.YearMonth?>(null)
 }
 
 class MazanApp : Application() {

@@ -106,6 +106,9 @@ data class HomeState(
     val payments: List<com.mazan.app.data.PaymentEntity> = emptyList(),
     /** Last month: its paycheck usually arrives this month. */
     val prev: MonthReport? = null,
+    val dayOffs: List<com.mazan.app.data.DayOffEntity> = emptyList(),
+    /** Each job's first record (missing days are looked for from there). */
+    val firstRecords: Map<Long, LocalDate> = emptyMap(),
 )
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
@@ -114,14 +117,18 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private val today = LocalDate.now(IL_ZONE)
 
     val state: StateFlow<HomeState?> = combine(
-        combine(repo.monthReport(month, ticker(60_000)), repo.monthReport(month.minusMonths(1), ticker(600_000))) { a, b -> a to b },
+        combine(repo.monthReport(month, ticker(60_000)), repo.monthReport(month.minusMonths(1), ticker(600_000)), repo.dayOffs, repo.firstShiftDays) { a, b, offs, first ->
+            Triple(a, b, offs to com.mazan.app.data.WorkDays.firstRecords(first, offs))
+        },
         repo.runningShifts,
         repo.payments,
         repo.marks,
         repo.settings,
-    ) { (report, prev), running, payments, marks, settings ->
+    ) { (report, prev, days), running, payments, marks, settings ->
         HomeState(
             prev = prev,
+            dayOffs = days.first,
+            firstRecords = days.second,
             settings = settings,
             report = report,
             running = running,
@@ -134,6 +141,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Opens the Pay tab at [m]. */
     fun showPayMonth(m: YearMonth) { c.payMonth.value = m }
+
+    /** Opens the Shifts tab at [m]. */
+    fun showShiftsMonth(m: YearMonth) { c.shiftsMonth.value = m }
 
     fun clockIn(jobId: Long) = viewModelScope.launch { repo.clockIn(jobId) }
     fun clockOut(id: Long) = viewModelScope.launch { repo.clockOut(id) }
@@ -185,7 +195,7 @@ fun HomeScreen(nav: NavController) {
         MonthCard(s) { nav.navigateTab("pay") }
         CashflowCard(s)
         UpcomingCard(s, onToggle = vm::togglePaid, onAll = { nav.navigateTab("payments") }, onOpen = { nav.navigate(Routes.payment(it.payment.id)) })
-        Insights(s, nav)
+        Insights(s, nav, onFillIn = { m -> vm.showShiftsMonth(m); nav.navigateTab("shifts") })
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -422,10 +432,21 @@ fun DueRow(item: DueItem, today: LocalDate, onToggle: (DueItem) -> Unit, onOpen:
 }
 
 @Composable
-private fun Insights(s: HomeState, nav: NavController) {
+private fun Insights(s: HomeState, nav: NavController, onFillIn: (YearMonth) -> Unit) {
     val r = s.report
     val today = LocalDate.now(IL_ZONE)
     val items = mutableListOf<@Composable () -> Unit>()
+
+    // Workdays with no hours: this month, and last month early in the month (before its payslip).
+    for (m in listOfNotNull(s.prev.takeIf { today.dayOfMonth <= 12 }, r)) {
+        val n = com.mazan.app.data.WorkDays.missing(com.mazan.app.data.WorkDays.monthDays(m, s.dayOffs, s.firstRecords, 0L, today)).size
+        if (n > 0) items += {
+            Banner(
+                stringResource(R.string.insight_missing, n.toString(), formatMonthName(m.month)), BannerKind.WARNING,
+                action = { TextButton(onClick = { onFillIn(m.month) }) { Text(stringResource(R.string.fill_in)) } },
+            )
+        }
+    }
 
     r.results.values.filter { it.belowMinimumWage }.forEach { res ->
         val job = r.jobById[res.jobId]

@@ -21,6 +21,7 @@ import com.mazan.app.domain.ShiftResult
 import com.mazan.app.domain.TaxMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -170,6 +171,7 @@ data class BackupData(
     val marks: List<PaymentMarkEntity>,
     val payslips: List<PayslipEntity>,
     val advances: List<AdvanceEntity> = emptyList(),
+    val dayOffs: List<DayOffEntity> = emptyList(),
     val settings: AppSettings,
 )
 
@@ -187,6 +189,11 @@ class Repository(
     val payslips: Flow<List<PayslipEntity>> = db.payslips().observeAll()
     val advances: Flow<List<AdvanceEntity>> = db.advances().observeAll()
     val runningShifts: Flow<List<ShiftEntity>> = db.shifts().observeRunning()
+    val dayOffs: Flow<List<DayOffEntity>> = db.dayOffs().observeAll()
+    /** Each job's earliest shift day (where missing days start being looked for; day offs are added in [WorkDays]). */
+    val firstShiftDays: Flow<Map<Long, LocalDate>> = db.shifts().observeFirstStarts().map { list ->
+        list.associate { it.jobId to java.time.Instant.ofEpochMilli(it.firstStart).atZone(IL_ZONE).toLocalDate() }
+    }
     val settings: Flow<AppSettings> = settingsRepo.settings
 
     fun shiftsBetween(from: LocalDate, toExclusive: LocalDate): Flow<List<ShiftEntity>> =
@@ -271,6 +278,16 @@ class Repository(
     suspend fun deleteShift(s: ShiftEntity) = db.shifts().delete(s)
     suspend fun addShifts(list: List<ShiftEntity>) = db.shifts().insertAll(list)
     suspend fun lastShiftFor(jobId: Long) = db.shifts().lastForJob(jobId)
+    /** The job's most recent finished work shift (to repeat its hours on a missing day). */
+    suspend fun lastWorkShiftFor(jobId: Long) = db.shifts().lastWorkForJob(jobId)
+
+    /** Marks (or clears) a day as "didn't work" for a job. */
+    suspend fun setDayOff(jobId: Long, day: LocalDate, off: Boolean) {
+        db.withTransaction {
+            db.dayOffs().remove(jobId, day.toEpochDay())
+            if (off) db.dayOffs().insert(DayOffEntity(jobId = jobId, epochDay = day.toEpochDay()))
+        }
+    }
     suspend fun running() = db.shifts().running()
 
     suspend fun clockIn(jobId: Long, at: Long = System.currentTimeMillis()): Long {
@@ -361,7 +378,8 @@ class Repository(
         return json.encodeToString(
             BackupData(
                 jobs = db.jobs().all(), shifts = db.shifts().all(), payments = db.payments().all(),
-                marks = db.payments().marks(), payslips = db.payslips().all(), advances = db.advances().all(), settings = s,
+                marks = db.payments().marks(), payslips = db.payslips().all(), advances = db.advances().all(),
+                dayOffs = db.dayOffs().all(), settings = s,
             ),
         )
     }
@@ -370,13 +388,14 @@ class Repository(
         val data = json.decodeFromString<BackupData>(text)
         val keepKey = settingsRepo.current().geminiKey
         db.withTransaction {
-            db.advances().clear(); db.payslips().clear(); db.shifts().clear(); db.payments().clear(); db.jobs().clear()
+            db.dayOffs().clear(); db.advances().clear(); db.payslips().clear(); db.shifts().clear(); db.payments().clear(); db.jobs().clear()
             db.jobs().insertAll(data.jobs)
             db.shifts().insertAll(data.shifts)
             db.payments().insertAll(data.payments)
             db.payments().insertMarks(data.marks)
             db.payslips().insertAll(data.payslips)
             db.advances().insertAll(data.advances)
+            db.dayOffs().insertAll(data.dayOffs.filter { d -> data.jobs.any { it.id == d.jobId } })
         }
         settingsRepo.update { data.settings.copy(geminiKey = data.settings.geminiKey.ifBlank { keepKey }, onboardingDone = true) }
     }

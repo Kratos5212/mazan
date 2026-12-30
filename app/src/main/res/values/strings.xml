@@ -81,6 +81,13 @@
     <string name="built_in">ברירת מחדל</string>
     <string name="by_month">חודשי</string>
     <string name="by_sunset">לפי שקיעה</string>
+    <string name="cal_full">יום מלא</string>
+    <string name="cal_leave">חופשה / מחלה</string>
+    <string name="cal_missing">חסר</string>
+    <string name="cal_off">יום חופש</string>
+    <string name="cal_overtime">שעות נוספות</string>
+    <string name="cal_rest">שבת / חג</string>
+    <string name="cal_short">פחות מ-8 שעות</string>
     <string name="camera">מצלמה</string>
     <string name="cancel">ביטול</string>
     <string name="cannot_undo">אי אפשר לבטל את הפעולה.</string>
@@ -145,6 +152,14 @@
     <string name="daily_hours_custom">שעות ליום (לא חובה)</string>
     <string name="daily_hours_hint">ריק = לפי החוק: %1$s ש׳ ביום, %2$s במשמרת לילה</string>
     <string name="date">תאריך</string>
+    <string name="day_add_hours">הוספת שעות</string>
+    <string name="day_mark_off">לא עבדתי (יום חופש)</string>
+    <string name="day_nothing">אין רישום ליום הזה</string>
+    <string name="day_same_as_last">כמו בפעם הקודמת · %1$s</string>
+    <string name="day_scan">סריקה מקובץ</string>
+    <string name="day_sick">יום מחלה</string>
+    <string name="day_unmark_off">ביטול יום החופש</string>
+    <string name="day_vacation">חופשה בתשלום</string>
     <string name="days_before">%d ימים לפני</string>
     <string name="days_hours">%1$d ימים · %2$s שעות</string>
     <string name="days_n">%1$s ימים</string>
@@ -196,9 +211,13 @@
     <string name="extra_over_salary">תוספת מעבר למשכורת</string>
     <string name="file_failed">קובץ %1$s: %2$s</string>
     <string name="files">קבצים</string>
+    <string name="fill_in">השלמה</string>
+    <string name="filled_day">נוספה משמרת</string>
     <string name="first_due_date">תאריך תשלום ראשון</string>
     <string name="fixed_advance">מפרעה קבועה כל חודש</string>
     <string name="fixed_advance_hint">אם אתה מקבל מפרעה באותו סכום כל חודש. נספרת רק בחודש שבו לא רשמת מפרעה ואין תלוש.</string>
+    <string name="fixed_days_off">ימי חופש קבועים</string>
+    <string name="fixed_days_off_hint">ימים שבהם אף פעם לא עובדים. הם לא ייספרו כימים חסרים.</string>
     <string name="fixed_hours">שעות קבועות</string>
     <string name="fixed_monthly">קבועות לחודש</string>
     <string name="found">מה מצאתי</string>
@@ -280,6 +299,7 @@
     <string name="insight_global_ot">ב%1$s עבדת %2$s שעות נוספות החודש, אבל הגלובלי מכסה רק %3$s. לפי החוק השווי הוא %4$s, ומשלמים לך %5$s.</string>
     <string name="insight_holiday">%1$s בעוד %2$d ימים. עבודה בחג משולמת לפחות 150%%.</string>
     <string name="insight_min_wage">התעריף ב%1$s נמוך משכר המינימום (%2$s לשעה).</string>
+    <string name="insight_missing">חסרות שעות ב-%1$s ימים ב%2$s</string>
     <string name="insight_tax_overpaid">יש לך כמה עבודות, ולפי ההערכה מנוכה לך מס ביתר של כ-%s החודש. תיאום מס יכול לחסוך את זה, ואפשר גם לבקש החזר בסוף השנה.</string>
     <string name="insight_tax_title">כדאי לעשות תיאום מס</string>
     <string name="insights">תובנות</string>
@@ -330,6 +350,7 @@
     <string name="lp_travel_max">תקרת נסיעות ליום</string>
     <string name="lp_up_to">עד</string>
     <string name="lp_weekly_hours">שעות בשבוע</string>
+    <string name="marked_off">סומן: לא עבדתי</string>
     <string name="meal_monthly">ארוחות – סכום חודשי</string>
     <string name="meal_per_shift">ארוחות – לכל משמרת</string>
     <string name="meals">ארוחות</string>
@@ -346,6 +367,9 @@
     <string name="min_before_sunset">דקות לפני השקיעה (כניסה)</string>
     <string name="min_suffix">ד׳</string>
     <string name="min_wage_hint">שכר מינימום: %s לשעה</string>
+    <string name="missing_day_one">חסרות שעות ביום אחד</string>
+    <string name="missing_days_body">ימי עבודה שעברו בלי משמרת ובלי סימון. לחיצה על יום מאפשרת להוסיף שעות, לסמן יום חופש או חופשה.</string>
+    <string name="missing_days_title">חסרות שעות ב-%1$s ימים</string>
     <string name="monthly_bonus">בונוס קבוע כל חודש</string>
     <string name="monthly_bonus_hint">בונוס או תוספת שמופיעים בתלוש באותו סכום כל חודש.</string>
     <string name="monthly_hint">שכר חודשי קבוע. שעות נוספות ותוספות שבת מחושבות לפי שכר ÷ 182.</string>
@@ -563,6 +587,7 @@
     <string name="waiting_payslip">מחכה לתלוש. עד אז זו הערכה לפי המשמרות שרשמת.</string>
     <string name="week_five">5 ימים</string>
     <string name="week_six">6 ימים</string>
+    <string name="weekly_off">יום חופש קבוע</string>
     <string name="weekly_ot">שעות נוספות שבועיות</string>
     <string name="weekly_ot_hint">כל שעה מעל %s בשבוע נחשבת שעה נוספת</string>
     <string name="work_days">ימי עבודה</string>

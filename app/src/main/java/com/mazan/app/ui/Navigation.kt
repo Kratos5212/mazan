@@ -63,7 +63,7 @@ private val tabs = listOf(
 
 /** Navigation helpers shared by screens. */
 object Routes {
-    fun shift(id: Long = 0, date: String? = null, jobId: Long = 0) = "shift?id=$id&date=${date ?: ""}&jobId=$jobId"
+    fun shift(id: Long = 0, date: String? = null, jobId: Long = 0, kind: String = "") = "shift?id=$id&date=${date ?: ""}&jobId=$jobId&kind=$kind"
     fun job(id: Long = 0) = "job?id=$id"
     fun payment(id: Long = 0, insurance: Boolean = false) = "payment?id=$id&insurance=$insurance"
     fun payslip(id: Long = 0, jobId: Long = 0, month: String = "") = "payslip?id=$id&jobId=$jobId&month=$month"
@@ -131,17 +131,19 @@ private fun AppNav(settings: AppSettings, pendingRoute: MutableStateFlow<String?
             composable("pay") { PayScreen(nav) }
             composable("payments") { PaymentsScreen(nav) }
             composable(
-                "shift?id={id}&date={date}&jobId={jobId}",
+                "shift?id={id}&date={date}&jobId={jobId}&kind={kind}",
                 arguments = listOf(
                     navArgument("id") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("date") { type = NavType.StringType; defaultValue = "" },
                     navArgument("jobId") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("kind") { type = NavType.StringType; defaultValue = "" },
                 ),
             ) {
                 ShiftEditorScreen(
                     id = it.arguments!!.getLong("id"),
                     date = it.arguments!!.getString("date").orEmpty(),
                     jobId = it.arguments!!.getLong("jobId"),
+                    presetKind = it.arguments!!.getString("kind").orEmpty(),
                     onDone = { nav.popBackStack() },
                 )
             }

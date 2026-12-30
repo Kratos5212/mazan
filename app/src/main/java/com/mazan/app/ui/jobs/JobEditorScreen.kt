@@ -86,6 +86,9 @@ class JobFormState(private val base: JobEntity) {
     var mealPerShift by mutableStateOf(base.mealPerShift.cleanString())
     var mealMonthly by mutableStateOf(base.mealMonthly.cleanString())
     var workWeek by mutableStateOf(base.workWeek)
+    /** null = from the work week (see [JobEntity.effectiveDaysOff]). */
+    var daysOff by mutableStateOf(base.daysOff)
+    val effectiveDaysOff: Set<Int> get() = daysOff?.toSet() ?: base.copy(workWeek = workWeek, daysOff = null).effectiveDaysOff
     var customDaily by mutableStateOf(base.customDailyHours?.cleanString() ?: "")
     var weeklyOt by mutableStateOf(base.weeklyOvertime)
     var restPay by mutableStateOf(base.restDayPay)
@@ -115,7 +118,7 @@ class JobFormState(private val base: JobEntity) {
         name = name.trim(), employer = employer.trim(), colorIndex = color, payType = payType,
         hourlyRate = parseDouble(hourlyRate) ?: 0.0, monthlySalary = parseDouble(salary) ?: 0.0,
         globalOvertimeHours = parseDouble(globalHours) ?: 0.0, globalOvertimePay = parseDouble(globalPay) ?: 0.0,
-        workWeek = workWeek, customDailyHours = parseDouble(customDaily)?.takeIf { it > 0 },
+        workWeek = workWeek, daysOff = daysOff, customDailyHours = parseDouble(customDaily)?.takeIf { it > 0 },
         weeklyOvertime = weeklyOt, restDayPay = restPay, nightBonusPct = parseDouble(nightBonus) ?: 0.0,
         defaultBreakMinutes = defaultBreak.toIntOrNull() ?: 0,
         fixedAdvance = parseDouble(fixedAdvance)?.coerceAtLeast(0.0) ?: 0.0,
@@ -180,6 +183,7 @@ fun JobForm(f: JobFormState, law: LawParams, compact: Boolean = false) {
 
         SectionHeader(stringResource(R.string.hours_and_overtime))
         Segmented(WorkWeek.entries.map { it to it.label() }, f.workWeek, { f.workWeek = it })
+        DaysOffPicker(f)
         val lawDaily = if (f.workWeek == WorkWeek.FIVE) law.dailyHours5Day else law.dailyHours6Day
         NumberField(f.customDaily, { f.customDaily = it }, stringResource(R.string.daily_hours_custom),
             supporting = stringResource(R.string.daily_hours_hint, formatNumber(lawDaily), formatNumber(law.nightShiftHours)))
@@ -296,4 +300,29 @@ private fun JobScopeField(f: JobFormState, law: LawParams) {
     val scope = (parseDouble(f.jobScope)?.takeIf { it > 0 } ?: 100.0).coerceAtMost(100.0) / 100.0
     val hv = if (law.monthlyHoursDivisor > 0) salary / (law.monthlyHoursDivisor * scope) else 0.0
     if (salary > 0 && hv < law.minimumWageHourly - 0.005) Banner(stringResource(R.string.below_min_wage), BannerKind.WARNING)
+}
+
+/** "Regular days off": seven round toggles, Sunday first. A tap stores the explicit list. */
+@Composable
+private fun DaysOffPicker(f: JobFormState) {
+    val names = remember { com.mazan.app.ui.shifts.weekdayNames() }
+    val off = f.effectiveDaysOff
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.fixed_days_off), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            names.forEachIndexed { i, n ->
+                val on = i in off
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(if (on) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                        .border(1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable { f.daysOff = (if (on) off - i else off + i).sorted() },
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Text(n, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+        Text(stringResource(R.string.fixed_days_off_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

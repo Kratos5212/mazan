@@ -76,7 +76,7 @@ class ShiftEditorViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ShiftEditorScreen(id: Long, date: String, jobId: Long, onDone: () -> Unit) {
+fun ShiftEditorScreen(id: Long, date: String, jobId: Long, onDone: () -> Unit, presetKind: String = "") {
     val vm = appViewModel(key = "shift$id") { ShiftEditorViewModel(it) }
     val jobs by vm.jobs.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -84,7 +84,8 @@ fun ShiftEditorScreen(id: Long, date: String, jobId: Long, onDone: () -> Unit) {
     var loaded by remember { mutableStateOf(id == 0L) }
     var original by remember { mutableStateOf<ShiftEntity?>(null) }
     var job by remember { mutableStateOf(jobId) }
-    var kind by remember { mutableStateOf(ShiftKind.WORK) }
+    val preset = ShiftKind.entries.firstOrNull { it.name == presetKind }
+    var kind by remember { mutableStateOf(preset ?: ShiftKind.WORK) }
     var day by remember { mutableStateOf(date.takeIf { it.isNotBlank() }?.let(LocalDate::parse) ?: LocalDate.now(IL_ZONE)) }
     var start by remember { mutableStateOf(LocalTime.of(8, 0)) }
     var end by remember { mutableStateOf(LocalTime.of(16, 0)) }
@@ -112,10 +113,21 @@ fun ShiftEditorScreen(id: Long, date: String, jobId: Long, onDone: () -> Unit) {
         }
     }
     // New shift: pick a job and reuse that job's last shift times ("smart template").
-    LaunchedEffect(jobs, id) {
-        if (id == 0L && jobs.isNotEmpty()) {
+    var templated by remember { mutableStateOf(false) }
+    LaunchedEffect(jobs, id, settings) {
+        if (id == 0L && !templated && jobs.isNotEmpty() && (preset == null || settings != null)) {
+            templated = true
             val active = jobs.filter { !it.archived }
             if (active.none { it.id == job }) job = (active.firstOrNull { it.id == settings?.primaryJobId } ?: active.firstOrNull() ?: jobs.first()).id
+            val j = jobs.firstOrNull { it.id == job }
+            val s = settings
+            if (preset != null && preset != ShiftKind.WORK && j != null && s != null) {
+                // A vacation/sick day is recorded as a standard workday: 08:00 + the job's daily hours.
+                val hours = com.mazan.app.data.WorkDays.dailyHours(j, s.law(day.year))
+                start = LocalTime.of(8, 0); end = start.plusMinutes(Math.round(hours * 60)); breakMin = ""
+                travel = false
+                return@LaunchedEffect
+            }
             vm.lastFor(job)?.let { last ->
                 if (last.endMillis != null) {
                     start = Instant.ofEpochMilli(last.startMillis).atZone(IL_ZONE).toLocalTime().withSecond(0).withNano(0)

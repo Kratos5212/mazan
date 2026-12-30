@@ -14,6 +14,7 @@ import com.mazan.app.domain.ShiftKind
 import com.mazan.app.domain.TaxMode
 import com.mazan.app.domain.WorkWeek
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import java.time.LocalDate
 
 @Serializable
@@ -58,7 +59,16 @@ data class JobEntity(
     val mealMonthly: Double = 0.0,
     val archived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Weekdays never worked (0 = Sunday … 6 = Saturday); null = from the work week (5 days: Fri+Sat, 6 days: Sat).
+     * Stored as "5,6"; in backups as a JSON array (a "5,6" string is read too).
+     */
+    @Serializable(with = DaysOffSerializer::class)
+    val daysOff: List<Int>? = null,
 ) {
+    /** The weekdays (0 = Sunday) this job is never worked. */
+    val effectiveDaysOff: Set<Int> get() = daysOff?.toSet() ?: if (workWeek == WorkWeek.SIX) setOf(6) else setOf(5, 6)
+
     fun toRules() = JobRules(
         id = id, payType = payType, hourlyRate = hourlyRate, monthlySalary = monthlySalary,
         globalOvertimeHours = globalOvertimeHours, globalOvertimePay = globalOvertimePay,
@@ -213,6 +223,48 @@ data class PayslipEntity(
         hours100, hours125, hours150, hours175, hours200, travel, hourlyRate, advances,
         netSalary, meals, otherDeductions, bonus, employerPension, severance, pensionableSalary, vacationBalance, sickBalance,
     )
+}
+
+/** A day marked "didn't work" for a job: not paid, and not counted as a missing day. */
+@Serializable
+@Entity(
+    tableName = "day_offs",
+    foreignKeys = [ForeignKey(entity = JobEntity::class, parentColumns = ["id"], childColumns = ["jobId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["jobId", "epochDay"])],
+)
+data class DayOffEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jobId: Long,
+    val epochDay: Long,
+    val note: String = "",
+) {
+    val date: LocalDate get() = LocalDate.ofEpochDay(epochDay)
+}
+
+/** Room: a list of weekdays as "5,6". */
+class Converters {
+    @androidx.room.TypeConverter
+    fun daysToText(v: List<Int>?): String? = v?.joinToString(",")
+
+    @androidx.room.TypeConverter
+    fun textToDays(v: String?): List<Int>? = v?.let(::parseDaysOff)
+}
+
+fun parseDaysOff(text: String): List<Int> =
+    text.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0..6 }.distinct().sorted()
+
+/** Reads a JSON array of weekdays, or a "5,6" string (older web backups); writes an array. */
+object DaysOffSerializer : kotlinx.serialization.json.JsonTransformingSerializer<List<Int>>(
+    kotlinx.serialization.builtins.ListSerializer(Int.serializer()),
+) {
+    override fun transformDeserialize(element: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        if (element is kotlinx.serialization.json.JsonPrimitive && element.isString)
+            return kotlinx.serialization.json.JsonArray(parseDaysOff(element.content).map { kotlinx.serialization.json.JsonPrimitive(it) })
+        if (element is kotlinx.serialization.json.JsonArray)
+            return kotlinx.serialization.json.JsonArray(element.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() }
+                .filter { it in 0..6 }.distinct().sorted().map { kotlinx.serialization.json.JsonPrimitive(it) })
+        return element
+    }
 }
 
 /** A salary advance (מפרעה / מקדמה על חשבון שכר), deducted from the month's net pay. */

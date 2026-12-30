@@ -81,6 +81,13 @@
     <string name="built_in">Default</string>
     <string name="by_month">Monthly</string>
     <string name="by_sunset">By sunset</string>
+    <string name="cal_full">Full day</string>
+    <string name="cal_leave">Vacation / sick</string>
+    <string name="cal_missing">Missing</string>
+    <string name="cal_off">Day off</string>
+    <string name="cal_overtime">Overtime</string>
+    <string name="cal_rest">Shabbat / holiday</string>
+    <string name="cal_short">Under 8 hours</string>
     <string name="camera">Camera</string>
     <string name="cancel">Cancel</string>
     <string name="cannot_undo">This can\'t be undone.</string>
@@ -145,6 +152,14 @@
     <string name="daily_hours_custom">Hours per day (optional)</string>
     <string name="daily_hours_hint">Empty = by law: %1$s h a day, %2$s on a night shift</string>
     <string name="date">Date</string>
+    <string name="day_add_hours">Add hours</string>
+    <string name="day_mark_off">Didn\'t work (day off)</string>
+    <string name="day_nothing">Nothing recorded for this day</string>
+    <string name="day_same_as_last">Same as last time · %1$s</string>
+    <string name="day_scan">Scan from a file</string>
+    <string name="day_sick">Sick day</string>
+    <string name="day_unmark_off">Remove day off</string>
+    <string name="day_vacation">Paid vacation</string>
     <string name="days_before">%d days before</string>
     <string name="days_hours">%1$d days · %2$s hours</string>
     <string name="days_n">%1$s days</string>
@@ -196,9 +211,13 @@
     <string name="extra_over_salary">Extra on top of salary</string>
     <string name="file_failed">File %1$s: %2$s</string>
     <string name="files">Files</string>
+    <string name="fill_in">Fill in</string>
+    <string name="filled_day">Shift added</string>
     <string name="first_due_date">First due date</string>
     <string name="fixed_advance">Fixed monthly advance</string>
     <string name="fixed_advance_hint">If you get the same advance every month. Counted only in months with no recorded advance and no payslip.</string>
+    <string name="fixed_days_off">Regular days off</string>
+    <string name="fixed_days_off_hint">Days you never work. They won\'t count as missing.</string>
     <string name="fixed_hours">Fixed hours</string>
     <string name="fixed_monthly">Fixed per month</string>
     <string name="found">What I found</string>
@@ -280,6 +299,7 @@
     <string name="insight_global_ot">At %1$s you worked %2$s overtime hours this month, but your global pay covers only %3$s. By law that\'s worth %4$s; you\'re paid %5$s.</string>
     <string name="insight_holiday">%1$s in %2$d days. Holiday work pays at least 150%%.</string>
     <string name="insight_min_wage">The rate at %1$s is below minimum wage (%2$s/hour).</string>
+    <string name="insight_missing">%1$s days in %2$s have no hours</string>
     <string name="insight_tax_overpaid">You have several jobs, and by estimate about %s too much tax is withheld this month. Tax coordination can prevent that, or you can claim a refund at year end.</string>
     <string name="insight_tax_title">Consider tax coordination</string>
     <string name="insights">Insights</string>
@@ -330,6 +350,7 @@
     <string name="lp_travel_max">Daily travel cap</string>
     <string name="lp_up_to">Up to</string>
     <string name="lp_weekly_hours">Hours per week</string>
+    <string name="marked_off">Marked: didn\'t work</string>
     <string name="meal_monthly">Meals – monthly amount</string>
     <string name="meal_per_shift">Meals – per shift</string>
     <string name="meals">Meals</string>
@@ -346,6 +367,9 @@
     <string name="min_before_sunset">Minutes before sunset (start)</string>
     <string name="min_suffix">min</string>
     <string name="min_wage_hint">Minimum wage: %s/hour</string>
+    <string name="missing_day_one">One day has no hours</string>
+    <string name="missing_days_body">Past workdays with no shift and no mark. Tap a day to add hours, mark a day off or vacation.</string>
+    <string name="missing_days_title">%1$s days have no hours</string>
     <string name="monthly_bonus">Fixed monthly bonus</string>
     <string name="monthly_bonus_hint">A bonus or allowance that appears on the payslip with the same amount every month.</string>
     <string name="monthly_hint">Fixed monthly salary. Overtime and Shabbat premiums use salary ÷ 182.</string>
@@ -563,6 +587,7 @@
     <string name="waiting_payslip">Waiting for the payslip. Until then this is an estimate from the shifts you logged.</string>
     <string name="week_five">5 days</string>
     <string name="week_six">6 days</string>
+    <string name="weekly_off">Regular day off</string>
     <string name="weekly_ot">Weekly overtime</string>
     <string name="weekly_ot_hint">Every hour over %s a week counts as overtime</string>
     <string name="work_days">Workdays</string>

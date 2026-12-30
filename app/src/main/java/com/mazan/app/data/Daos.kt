@@ -47,6 +47,13 @@ interface ShiftDao {
 
     @Query("SELECT * FROM shifts ORDER BY startMillis") suspend fun all(): List<ShiftEntity>
 
+    /** Each job's earliest shift start (where missing days start being looked for). */
+    @Query("SELECT jobId, MIN(startMillis) AS firstStart FROM shifts GROUP BY jobId")
+    fun observeFirstStarts(): Flow<List<JobFirstStart>>
+
+    @Query("SELECT * FROM shifts WHERE jobId = :jobId AND kind = 'WORK' AND endMillis IS NOT NULL ORDER BY startMillis DESC LIMIT 1")
+    suspend fun lastWorkForJob(jobId: Long): ShiftEntity?
+
     @Upsert suspend fun upsert(shift: ShiftEntity): Long
     @Insert suspend fun insertAll(list: List<ShiftEntity>)
     @Delete suspend fun delete(shift: ShiftEntity)
@@ -97,6 +104,23 @@ interface PayslipDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<PayslipEntity>)
     @Delete suspend fun delete(p: PayslipEntity)
     @Query("DELETE FROM payslips") suspend fun clear()
+}
+
+data class JobFirstStart(val jobId: Long, val firstStart: Long)
+
+@Dao
+interface DayOffDao {
+    @Query("SELECT * FROM day_offs ORDER BY epochDay")
+    fun observeAll(): Flow<List<DayOffEntity>>
+
+    @Query("SELECT * FROM day_offs ORDER BY id") suspend fun all(): List<DayOffEntity>
+
+    @Query("DELETE FROM day_offs WHERE jobId = :jobId AND epochDay = :day")
+    suspend fun remove(jobId: Long, day: Long)
+
+    @Insert suspend fun insert(d: DayOffEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(list: List<DayOffEntity>)
+    @Query("DELETE FROM day_offs") suspend fun clear()
 }
 
 @Dao

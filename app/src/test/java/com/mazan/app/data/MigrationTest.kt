@@ -20,7 +20,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
     @Test
-    fun migrate1to6_keepsData() = runBlocking {
+    fun migrate1to7_keepsData() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
@@ -75,10 +75,17 @@ class MigrationTest {
         val old = db.payments().get(1)!!
         assertEquals(PayMethod.OTHER, old.method)
         assertNull(old.chequeCount)
+        assertNull(job.daysOff)
+        assertEquals(setOf(5, 6), job.effectiveDaysOff)
+        db.jobs().upsert(job.copy(daysOff = listOf(6)))
+        assertEquals(listOf(6), db.jobs().get(1)!!.daysOff)
+        db.dayOffs().insert(DayOffEntity(jobId = 1, epochDay = 20500))
+        assertEquals(1, db.dayOffs().all().size)
         db.advances().upsert(AdvanceEntity(jobId = 1, epochDay = 20500, amount = 500.0))
         assertEquals(1, db.advances().all().size)
         db.jobs().delete(job)
         assertEquals(0, db.advances().all().size) // cascades
+        assertEquals(0, db.dayOffs().all().size) // cascades
         db.close()
     }
 }
