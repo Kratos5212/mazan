@@ -15,7 +15,7 @@ import { toast } from '../ui-state'
 const KINDS: ShiftKind[] = ['WORK', 'SICK', 'VACATION', 'HOLIDAY', 'RESERVE']
 const hmText = (ms: number) => { const p = ilParts(ms); return `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}` }
 
-export function ShiftEdit({ id, jobId }: { id: number | null; jobId?: number }) {
+export function ShiftEdit({ id, jobId, day: presetDay, kind: presetKind }: { id: number | null; jobId?: number; day?: number; kind?: ShiftKind }) {
   const d = useData()
   const existing = id ? d.shifts.find((s) => s.id === id) : undefined
   const jobs = d.jobs.filter((j) => !j.archived || j.id === existing?.jobId)
@@ -23,12 +23,15 @@ export function ShiftEdit({ id, jobId }: { id: number | null; jobId?: number }) 
   const lastForJob = (jid: number) => [...d.shifts].filter((s) => s.jobId === jid && s.endMillis !== null).sort((a, b) => b.startMillis - a.startMillis)[0]
 
   const [jid, setJid] = useState(initialJob)
-  const [kind, setKind] = useState<ShiftKind>(existing?.kind ?? 'WORK')
-  const [date, setDate] = useState(isoDay(existing ? ilDay(existing.startMillis) : today()))
-  const last = !existing ? lastForJob(initialJob) : undefined
+  const startKind: ShiftKind = existing?.kind ?? (presetKind && KINDS.includes(presetKind) ? presetKind : 'WORK')
+  const [kind, setKind] = useState<ShiftKind>(startKind)
+  const [date, setDate] = useState(isoDay(existing ? ilDay(existing.startMillis) : presetDay ?? today()))
+  const last = !existing && startKind === 'WORK' ? lastForJob(initialJob) : undefined
+  // A vacation/sick day is recorded as a standard workday (08:00 + the job's daily hours).
+  const leaveEnd = () => { const j = d.jobs.find((x) => x.id === initialJob); const law = lawForYear(ymd(today()).y, d.settings.lawOverrides); const h = j ? (j.customDailyHours ?? (j.workWeek === 'SIX' ? law.dailyHours6Day : law.dailyHours5Day)) : 8; const m = 8 * 60 + Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
   const [start, setStart] = useState(existing ? hmText(existing.startMillis) : last ? hmText(last.startMillis) : '08:00')
-  const [end, setEnd] = useState(existing ? (existing.endMillis !== null ? hmText(existing.endMillis) : '') : last?.endMillis ? hmText(last.endMillis) : '16:00')
-  const [brk, setBrk] = useState(existing ? numText(existing.breakMinutes) : numText(d.jobs.find((j) => j.id === initialJob)?.defaultBreakMinutes ?? 0))
+  const [end, setEnd] = useState(existing ? (existing.endMillis !== null ? hmText(existing.endMillis) : '') : last?.endMillis ? hmText(last.endMillis) : startKind !== 'WORK' ? leaveEnd() : '16:00')
+  const [brk, setBrk] = useState(existing ? numText(existing.breakMinutes) : startKind !== 'WORK' ? '0' : numText(d.jobs.find((j) => j.id === initialJob)?.defaultBreakMinutes ?? 0))
   const [bonus, setBonus] = useState(numText(existing?.bonus))
   const [tips, setTips] = useState(numText(existing?.tips))
   const [travel, setTravel] = useState(existing?.travel ?? (d.jobs.find((j) => j.id === initialJob)?.travelPerDay ?? 0) > 0)

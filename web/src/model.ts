@@ -45,6 +45,8 @@ export interface Job {
   mealMonthly: number
   paydayOfMonth: number
   defaultBreakMinutes: number
+  /** Weekdays never worked (0 = Sunday … 6 = Saturday); null = from the work week (5 days: Fri+Sat, 6 days: Sat). */
+  daysOff: number[] | null
   archived: boolean
   createdAt: number
 }
@@ -54,7 +56,7 @@ export const newJob = (o: Partial<Job> = {}): Job => ({
   globalOvertimeHours: 0, globalOvertimePay: 0, workWeek: 'FIVE', customDailyHours: null, weeklyOvertime: true,
   restDayPay: true, nightBonusPct: 0, travelPerDay: 0, travelMonthlyCap: 0, startEpochDay: today(),
   pensionEnabled: true, pensionEmployeePct: 6, pensionProvider: '', studyFundEnabled: false, studyFundEmployeePct: 2.5,
-  studyFundProvider: '', taxMode: 'PRIMARY', secondaryTaxRatePct: 47, jobScopePct: 100, fixedAdvance: 0, travelMonthly: 0, monthlyBonus: 0, mealPerShift: 0, mealMonthly: 0, paydayOfMonth: 9, defaultBreakMinutes: 0,
+  studyFundProvider: '', taxMode: 'PRIMARY', secondaryTaxRatePct: 47, jobScopePct: 100, fixedAdvance: 0, travelMonthly: 0, monthlyBonus: 0, mealPerShift: 0, mealMonthly: 0, paydayOfMonth: 9, defaultBreakMinutes: 0, daysOff: null,
   archived: false, createdAt: Date.now(), ...o,
 })
 
@@ -203,5 +205,11 @@ export interface Data {
   marks: PaymentMark[]
   payslips: Payslip[]
   advances: Advance[]
+  /** Days marked "didn't work" (not paid, not missing). */
+  dayOffs: DayOff[]
   settings: Settings
 }
+
+export interface DayOff { id: number; jobId: number; epochDay: number; note: string }
+
+export const jobDaysOff = (j: Job): number[] => j.daysOff ?? (j.workWeek === 'SIX' ? [6] : [5, 6])

@@ -11,6 +11,7 @@ import { Banner, Card, CheckBox, Page, Row, Stat, jobColor, nav, navTab } from '
 import { selectedMonth } from '../ui-state'
 import type { Data, Job } from '../model'
 import { isStandalone } from '../platform'
+import { missingDays, monthDays } from '../workdays'
 
 export function Home() {
   const d = useData()
@@ -221,6 +222,11 @@ export function DueRow({ item, today, showDate }: { item: DueItem; today: Day; s
 
 function Insights({ d, r, today }: { d: Data; r: ReturnType<typeof monthReport>; today: Day }) {
   const items: preact.ComponentChildren[] = []
+  // Workdays with no hours: this month, and last month early in the month (before its payslip).
+  for (const m of ymd(today).d <= 12 ? [r.month - 1, r.month] : [r.month]) {
+    const n = missingDays(monthDays(d, m === r.month ? r : monthReport(d, m, Date.now()), 0, today)).length
+    if (n) items.push(<Banner kind="warn" action={<button class="btn text" style={{ paddingInline: 0 }} onClick={() => { selectedMonth.set(m); navTab('shifts') }}>{t('fill_in')}</button>}>{t('insight_missing', n, monthName(m))}</Banner>)
+  }
   for (const res of r.results.values()) {
     const job = d.jobs.find((j) => j.id === res.jobId)
     if (!job) continue

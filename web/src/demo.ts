@@ -31,7 +31,7 @@ export function demoData(): Data {
     newPayment({ id: 10, title: 'מקדמות מס הכנסה', amount: 600, category: 'TAXES', recurrence: 'EVERY_N_MONTHS', intervalCount: 2, startEpochDay: m(0) + 14 }),
   ]
   return {
-    jobs, shifts, payments, marks: [], payslips: [], advances: [{ id: 1, jobId: 1, epochDay: first + 14 > t0 ? first : first + 14, amount: 500, note: '' }],
+    jobs, shifts, payments, marks: [], payslips: [], dayOffs: [], advances: [{ id: 1, jobId: 1, epochDay: first + 14 > t0 ? first : first + 14, amount: 500, note: '' }],
     settings: { ...defaultSettings(), onboardingDone: true, displayName: 'דנה', primaryJobId: 1 },
   }
 }

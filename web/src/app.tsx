@@ -45,7 +45,7 @@ function route(h: string) {
     case h === 'welcome': return <Onboarding />
     case h === 'job-new': return <JobEditPage id={null} />
     case !!(m = h.match(/^job-(\d+)$/)): return <JobEditPage id={+m![1]} />
-    case !!(m = h.match(/^shift-new(?:-j(\d+))?$/)): return <ShiftEdit id={null} jobId={m![1] ? +m![1] : undefined} />
+    case !!(m = h.match(/^shift-new(?:-j(\d+))?(?:-d(\d+))?(?:-k([A-Z]+))?$/)): return <ShiftEdit key={h} id={null} jobId={m![1] ? +m![1] : undefined} day={m![2] ? +m![2] : undefined} kind={m![3] as any} />
     case !!(m = h.match(/^shift-(\d+)$/)): return <ShiftEdit key={h} id={+m![1]} />
     case h === 'payment-new': return <PaymentEdit key={h} id={null} />
     case h === 'policy-new': return <PaymentEdit key={h} id={null} policy />

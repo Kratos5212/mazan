@@ -8,7 +8,8 @@ import { hm, money, time, dayShort, ltr } from '../format'
 import { kindLabel } from '../labels'
 import { selectedMonth } from '../ui-state'
 import { Card, Empty, Fab, MonthNav, Page, Stat, jobColor, nav } from '../ui/kit'
-import { ilDay } from '../domain/time'
+import { ilDay, today } from '../domain/time'
+import { WorkCalendar } from './workCalendar'
 
 export function Shifts() {
   const d = useData()
@@ -42,6 +43,7 @@ export function Shifts() {
         <Stat label={t('work_days')} value={days} />
         <Stat label={t('gross')} value={money(gross)} />
       </div>
+      {d.jobs.length > 0 && <WorkCalendar d={d} r={r} jobId={filter} today={today()} />}
       {!shifts.length && <Empty icon={<Clock />} title={t('no_shifts_title')} body={t('no_shifts_body')} />}
       {[...groups.entries()].map(([day, list]) => (
         <>

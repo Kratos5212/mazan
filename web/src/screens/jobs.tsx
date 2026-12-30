@@ -7,7 +7,8 @@ import { lawForYear } from '../domain/law'
 import type { PayType, TaxMode, WorkWeek } from '../domain/engine'
 import { money, num, numText, parseNum } from '../format'
 import { FUNDS, payTypeLabel } from '../labels'
-import { newJob, type Job } from '../model'
+import { jobDaysOff, newJob, type Job } from '../model'
+import { weekdayNames } from './workCalendar'
 import { Banner, Card, Field, NumField, Page, SaveBar, Seg, Toggle, TopBar, back, jobColor, JOB_COLORS, nav, useConfirm, Fab, Empty } from '../ui/kit'
 import { toast } from '../ui-state'
 import { Briefcase } from 'lucide-preact'
@@ -116,6 +117,13 @@ export function JobForm({ initial, isNew, law, onSave, onDelete, compact, saveLa
 
         <div class="section-h">{t('hours_and_overtime')}</div>
         <Seg<WorkWeek> value={j.workWeek} onValue={(v) => set({ workWeek: v })} options={[['FIVE', t('week_five')], ['SIX', t('week_six')]]} />
+        <div class="field"><span>{t('fixed_days_off')}</span>
+          <div class="daypick">{weekdayNames('narrow').map((n, i) => {
+            const on = jobDaysOff(j).includes(i)
+            return <button class={on ? 'on' : ''} aria-pressed={on} aria-label={weekdayNames('short')[i]} onClick={() => set({ daysOff: on ? jobDaysOff(j).filter((x) => x !== i) : [...jobDaysOff(j), i].sort() })}>{n}</button>
+          })}</div>
+          <div class="hint">{t('fixed_days_off_hint')}</div>
+        </div>
         <NumField label={t('daily_hours_custom')} {...tx('customDailyHours')} hint={t('daily_hours_hint', num(j.workWeek === 'FIVE' ? law.dailyHours5Day : law.dailyHours6Day), num(law.nightShiftHours))} />
         <Toggle label={t('weekly_ot')} sub={t('weekly_ot_hint', num(law.weeklyHours))} on={j.weeklyOvertime} onToggle={(v) => set({ weeklyOvertime: v })} />
         <Toggle label={t('rest_day_pay')} sub={t('rest_day_pay_hint')} on={j.restDayPay} onToggle={(v) => set({ restDayPay: v })} />

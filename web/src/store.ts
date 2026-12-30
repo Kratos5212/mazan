@@ -6,7 +6,7 @@ import { deletePayslipFile } from './files'
 
 const KEY = 'mazan.v1'
 
-function emptyData(): Data { return { jobs: [], shifts: [], payments: [], marks: [], payslips: [], advances: [], settings: defaultSettings() } }
+function emptyData(): Data { return { jobs: [], shifts: [], payments: [], marks: [], payslips: [], advances: [], dayOffs: [], settings: defaultSettings() } }
 
 let storageOk = true
 function load(): Data {
@@ -20,16 +20,24 @@ function load(): Data {
   }
 }
 
+/** Fixed days off as stored: an array of weekdays (null = from the work week). */
+const daysOffOf = (v: any): number[] | null => {
+  const list = Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(',') : null
+  if (!list) return null
+  return [...new Set(list.map(Number).filter((n: number) => Number.isInteger(n) && n >= 0 && n <= 6))].sort()
+}
+
 /** Fills defaults for anything missing (older backups, Android backups). */
 export function normalize(d: any): Data {
   const s = { ...defaultSettings(), ...(d?.settings ?? {}) }
   return {
-    jobs: (d?.jobs ?? []).map((j: any) => newJob(j)),
+    jobs: (d?.jobs ?? []).map((j: any) => newJob({ ...j, daysOff: daysOffOf(j?.daysOff) })),
     shifts: (d?.shifts ?? []).map((x: any) => ({ breakMinutes: 0, kind: 'WORK', bonus: 0, tips: 0, travel: true, note: '', endMillis: null, ...x })),
     payments: (d?.payments ?? []).map((p: any) => newPayment(p)),
     marks: d?.marks ?? [],
     payslips: (d?.payslips ?? []).map((p: any) => ({ filePath: null, notes: '', createdAt: Date.now(), ...p, raw: typeof p?.raw === 'string' ? p.raw : null })),
     advances: (d?.advances ?? []).map((a: any) => ({ note: '', ...a })),
+    dayOffs: (d?.dayOffs ?? []).map((x: any) => ({ note: '', ...x })),
     settings: s,
   }
 }
@@ -97,7 +105,7 @@ export function saveJob(j: Job): number {
   return id
 }
 export const deleteJob = (id: number) => { data.payslips.filter((p) => p.jobId === id).forEach((p) => void deletePayslipFile(p.id)); update((d) => ({
-  ...d, jobs: d.jobs.filter((j) => j.id !== id), advances: d.advances.filter((a) => a.jobId !== id), shifts: d.shifts.filter((s) => s.jobId !== id), payslips: d.payslips.filter((p) => p.jobId !== id),
+  ...d, jobs: d.jobs.filter((j) => j.id !== id), advances: d.advances.filter((a) => a.jobId !== id), shifts: d.shifts.filter((s) => s.jobId !== id), payslips: d.payslips.filter((p) => p.jobId !== id), dayOffs: d.dayOffs.filter((x) => x.jobId !== id),
   settings: d.settings.primaryJobId === id ? { ...d.settings, primaryJobId: d.jobs.find((j) => j.id !== id)?.id ?? 0 } : d.settings,
 })) }
 
@@ -108,6 +116,14 @@ export function saveShift(s: Shift): number {
   return id
 }
 export const deleteShift = (id: number) => update((d) => ({ ...d, shifts: d.shifts.filter((s) => s.id !== id) }))
+/** Marks (or clears) a day as "didn't work" for a job. */
+export function setDayOff(jobId: number, day: Day, off: boolean) {
+  update((d) => {
+    const dayOffs = d.dayOffs.filter((x) => !(x.jobId === jobId && x.epochDay === day))
+    if (off) dayOffs.push({ id: nextId(d.dayOffs), jobId, epochDay: day, note: '' })
+    return { ...d, dayOffs }
+  })
+}
 export function addShifts(list: Shift[]) {
   update((d) => {
     let id = nextId(d.shifts)
@@ -172,7 +188,7 @@ export const deleteAdvance = (id: number) => update((d) => ({ ...d, advances: d.
 // ---------- backup (same format as the Android app) ----------
 export function exportJson(includeKey = false): string {
   const settings = includeKey ? data.settings : { ...data.settings, geminiKey: '' }
-  return JSON.stringify({ version: 1, exportedAt: Date.now(), jobs: data.jobs, shifts: data.shifts, payments: data.payments, marks: data.marks, payslips: data.payslips, advances: data.advances, settings }, null, 2)
+  return JSON.stringify({ version: 1, exportedAt: Date.now(), jobs: data.jobs, shifts: data.shifts, payments: data.payments, marks: data.marks, payslips: data.payslips, advances: data.advances, dayOffs: data.dayOffs, settings }, null, 2)
 }
 
 export function importJson(text: string) {
