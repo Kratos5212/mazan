@@ -394,6 +394,7 @@
     <string name="night">לילה</string>
     <string name="night_bonus">תוספת לילה</string>
     <string name="night_shift_note">משמרת לילה: שעות נוספות מתחילות אחרי 7 שעות.</string>
+    <string name="no_app_to_open">אין במכשיר אפליקציה שיכולה לפתוח את הקובץ</string>
     <string name="no_end">ללא סיום</string>
     <string name="no_jobs_body">הוסף את העבודה שלך כדי להתחיל לרשום משמרות ולחשב שכר.</string>
     <string name="no_jobs_title">עוד אין עבודות</string>

@@ -394,6 +394,7 @@
     <string name="night">Night</string>
     <string name="night_bonus">Night bonus</string>
     <string name="night_shift_note">Night shift: overtime starts after 7 hours.</string>
+    <string name="no_app_to_open">No app on this phone can open the file</string>
     <string name="no_end">No end</string>
     <string name="no_jobs_body">Add your job to start logging shifts and calculating pay.</string>
     <string name="no_jobs_title">No jobs yet</string>

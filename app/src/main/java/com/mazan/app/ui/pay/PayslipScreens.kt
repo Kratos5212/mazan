@@ -343,14 +343,7 @@ fun PayslipCheckScreen(id: Long, nav: NavController) {
                     Banner(stringResource(hint), BannerKind.INFO, title = item.field.label())
                 }
             p.filePath?.let { path ->
-                OutlinedButton(onClick = {
-                    val f = File(path)
-                    if (f.exists()) {
-                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
-                        val mime = if (path.endsWith(".pdf")) "application/pdf" else "image/*"
-                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                    }
-                }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.view_document)) }
+                OutlinedButton(onClick = { if (!openDocument(context, File(path))) toast(context.getString(R.string.no_app_to_open)) }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.view_document)) }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (newest) OutlinedButton(onClick = { offerChanges(p, quiet = false) }, enabled = !rescanning) {
@@ -449,3 +442,14 @@ private fun hintFor(f: CheckField): Int? = when (f) {
     else -> null
 }
 
+/** Opens a stored payslip file in another app. False when it can't be shown (missing file, no viewer). Never throws. */
+fun openDocument(context: Context, f: File): Boolean = try {
+    if (!f.exists()) false else {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+        val mime = when (f.extension.lowercase()) {
+            "pdf" -> "application/pdf"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"; else -> "image/jpeg"
+        }
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }
+} catch (e: Exception) { false }

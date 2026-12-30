@@ -593,4 +593,5 @@ S = {
 "fixed_days_off_hint": "Days you never work. They won't count as missing.",
 "insight_missing": "%1$s days in %2$s have no hours",
 "fill_in": "Fill in",
+"no_app_to_open": "No app on this phone can open the file",
 }
